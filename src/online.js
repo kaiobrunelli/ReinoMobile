@@ -109,6 +109,28 @@ export class Online {
   }
   persist() { try { localStorage.setItem(LS, JSON.stringify({ mode: this.mode, user: this.user, profile: this.profile })); } catch {} }
 
+  /* ---------- mapa de 4 jogadores ---------- */
+  /** entra num mapa (o servidor escolhe um canto livre; quem já tem canto volta para o mesmo) · sem servidor: null */
+  async joinWorld() {
+    this.world = null; this.rivals = [];
+    if (this.mode !== 'online') return null;
+    const { data, error } = await this.client.rpc('join_world');
+    if (error) { console.warn('join_world', error); this.worldError = error.message; return null; }
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row) return null;
+    this.world = { id: row.world, seat: row.seat };
+    await this.fetchRivals();
+    return this.world;
+  }
+  /** os outros jogadores do mesmo mapa: [{ slot, username, crest, kingdom }] */
+  async fetchRivals() {
+    if (this.mode !== 'online' || !this.world) return null;
+    const { data, error } = await this.client.from('world_players').select('slot, user_id, profiles(username, crest, kingdom)').eq('world_id', this.world.id);
+    if (error) return null;
+    this.rivals = data.filter(r => r.user_id !== this.user.id).map(r => ({ slot: r.slot, ...(r.profiles ?? {}) }));
+    return this.rivals;
+  }
+
   /* ---------- save da vila na nuvem (só com o servidor ligado) ---------- */
   /** envia o save local para a nuvem */
   async pushSave(json) {

@@ -60,6 +60,15 @@ Pronto. A partir daí:
 
 ---
 
+## 5. Mapa de 4 jogadores
+
+No Supabase: **SQL Editor → New query** → cole `server/supabase/mapa-4-jogadores.sql` → **Run** (uma vez só).
+Cria as tabelas `worlds` e `world_players` e a função `join_world()`: ao entrar, cada jogador recebe um canto
+livre de um mapa (0 noroeste · 1 nordeste · 2 sudoeste · 3 sudeste) e sempre volta para o mesmo. Mapa cheio → abre outro.
+Sem essa etapa o jogo funciona igual, só que sempre no canto noroeste e sem ver os outros jogadores.
+
+---
+
 ## O que cada arquivo faz
 
 | Arquivo | Papel |

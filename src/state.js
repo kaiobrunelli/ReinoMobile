@@ -16,6 +16,7 @@ export class GameState {
   }
 
   reset() {
+    this.slot = 0;   // canto do mapa de 4 jogadores (0 noroeste · 1 nordeste · 2 sudoeste · 3 sudeste)
     this.now = 0;
     this.nextId = 1;
     this.res = { ...START.res };
@@ -593,12 +594,21 @@ export class GameState {
     }
   }
 
+  /** o servidor pôs o jogador em outro canto: o progresso do mundo recomeça (tropas das torres voltam para a vila) */
+  changeSlot(s) {
+    if (s == null || this.slot === s) return;
+    for (const g of Object.values(this.garrison)) for (const [t, n] of Object.entries(g)) if (t !== 'hero') this.army[t] = (this.army[t] ?? 0) + n;
+    Object.assign(this, { camps: {}, towers: {}, areaCtl: {}, garrison: {}, crystals: {}, nextRaid: null, slot: s });
+    this.worldReset = true;
+    this.save();
+  }
+
   /* ---------------- salvar / carregar ---------------- */
   save() {
     try {
       const data = {
         v: 1, map: VILLAGE_MAP, savedAt: Date.now(), now: this.now, nextId: this.nextId, res: this.res, army: this.army, away: this.away,
-        unitLevel: this.unitLevel, research: this.research, camps: this.camps, stats: this.stats, gems: this.gems, skills: this.skills, towers: this.towers, areaCtl: this.areaCtl, world: WORLD_VERSION,
+        unitLevel: this.unitLevel, research: this.research, camps: this.camps, stats: this.stats, gems: this.gems, skills: this.skills, towers: this.towers, areaCtl: this.areaCtl, world: WORLD_VERSION, slot: this.slot,
         garrison: this.garrison, nextRaid: this.nextRaid, crystals: this.crystals, heroes: this.heroes, heroSel: this.heroSel, nextHeroId: this.nextHeroId, items: this.items, mythic: this.mythic, sockets: this.sockets, frags: this.frags, tavern: this.tavern, sanct: this.sanct, dungeon: this.dungeon,
         buildings: this.buildings.map(({ id, type, tx, ty, level, build, stored, queue, train, craftQ, craft }) => ({ id, type, tx, ty, level, build, stored, queue, train, craftQ, craft })),
       };
@@ -613,6 +623,7 @@ export class GameState {
       now: data.now, nextId: data.nextId, res: { ...this.res, ...data.res }, unitLevel: { ...this.unitLevel, ...data.unitLevel }, research: data.research,
       camps: data.camps ?? {}, stats: data.stats ?? this.stats, gems: data.gems ?? 0, skills: data.skills ?? {}, towers: data.towers ?? {}, areaCtl: data.areaCtl ?? {},
       garrison: data.garrison ?? {}, nextRaid: data.nextRaid ?? null, crystals: data.crystals ?? {}, sanct: data.sanct ?? null, dungeon: { ...this.dungeon, ...data.dungeon },
+      slot: data.slot ?? 0,
     });
     this._bonus = null;
     // mundo novo (territórios): o progresso do mundo antigo recomeça · a vila, tropas e heróis continuam

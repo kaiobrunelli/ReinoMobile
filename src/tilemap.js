@@ -218,13 +218,26 @@ export function genVillage() {
    MUNDO — ilha grande dividida em TERRITÓRIOS (áreas). Cada área tem 2–4 torres de controle,
    lugares onde acampamentos e covis aparecem (aleatórios) e um cristal arcano.
    ===================================================================== */
-export const WORLD_W = 147, WORLD_H = 92;   // +15% (as tropas estavam muito coladas) ·     // o dobro da área do mundo anterior (90×57)
-export const HOME = { x: 9, y: 44 };          // pegada do castelo do jogador (5×2)
-/* construções especiais do mundo (na área do castelo) */
-export const WORLD_SITES = [
-  { id: 'sanctuary', x: HOME.x + 1,  y: HOME.y + 9, fw: 3, fh: 2 },
-  { id: 'dungeon',   x: HOME.x + 15, y: HOME.y + 10, fw: 2, fh: 1 },
-];
+export const WORLD_W = 160, WORLD_H = 100;   // mapa de 4 jogadores, um em cada canto (antes 147×92)
+/** castelos dos 4 jogadores (pegada 5×2): 0 noroeste · 1 nordeste · 2 sudoeste · 3 sudeste */
+export const HOMES = [{ x: 14, y: 14 }, { x: WORLD_W - 19, y: 14 }, { x: 14, y: WORLD_H - 16 }, { x: WORLD_W - 19, y: WORLD_H - 16 }];
+export const HOME = { ...HOMES[0] };          // castelo DESTE jogador (muda com setHomeSlot)
+/** Santuário e Masmorra de um canto (espelhados para ficarem dentro do mapa) */
+const sitesFor = h => {
+  const left = h.x < WORLD_W / 2, top = h.y < WORLD_H / 2;
+  return [
+    { id: 'sanctuary', x: h.x + 1, y: top ? h.y + 9 : h.y - 8, fw: 3, fh: 2 },
+    { id: 'dungeon', x: left ? h.x + 15 : h.x - 12, y: top ? h.y + 10 : h.y - 9, fw: 2, fh: 1 },
+  ];
+};
+/* construções especiais do mundo DESTE jogador (perto do castelo dele) */
+export const WORLD_SITES = sitesFor(HOME);
+/** escolhe o canto do jogador · chame antes de genWorld (o terreno é o mesmo para os 4) */
+export function setHomeSlot(slot) {
+  const h = HOMES[slot] ?? HOMES[0];
+  Object.assign(HOME, h);
+  WORLD_SITES.splice(0, WORLD_SITES.length, ...sitesFor(h));
+}
 // nomes por distância do castelo (a área do castelo é a primeira; a mais longe, a última)
 const AREA_NAMES = ['Planície do Castelo', 'Campos de Trigo', 'Bosque dos Ecos', 'Vale Dourado', 'Lagoa Prateada', 'Colinas do Vento',
   'Pântano Sombrio', 'Desfiladeiro Rubro', 'Terras Altas', 'Floresta Antiga', 'Baía dos Corsários', 'Ruínas do Norte', 'Planalto Gelado', 'Vale das Cinzas', 'Fortaleza Negra'];
@@ -234,18 +247,22 @@ export function genWorld() {
   const m = new TileMap(WORLD_W, WORLD_H), { W, H } = m, N = W * H;
   const cx = W / 2, cy = H / 2, rx = W / 2 - 1.5, ry = H / 2 - 1.5;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const e = ((x + .5 - cx) / rx) ** 2 + ((y + .5 - cy) / ry) ** 2;
+    const e = Math.abs((x + .5 - cx) / rx) ** 4 + Math.abs((y + .5 - cy) / ry) ** 4;   // quadrado arredondado: os 4 cantos têm terra
     const n = vnoise(x / 7, y / 7, 11) * .6 + vnoise(x / 3, y / 3, 12) * .4;
     if (e + (n - .45) * .6 < 1) m.land[m.idx(x, y)] = 1;
   }
 
-  /* ---- territórios: sementes numa grade 5×3 com variação; cada tile vai para a semente mais perto (bordas onduladas) ---- */
-  const seeds = [];
-  for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++)
-    seeds.push({ x: (i + .5) * W / 5 + (hash(i, j, 201) - .5) * W / 5 * .45, y: (j + .5) * H / 3 + (hash(i, j, 202) - .5) * H / 3 * .45 });
-  const hc = { x: HOME.x + 8, y: HOME.y + 2 };
-  const hi = seeds.reduce((b, s, i) => Math.hypot(s.x - hc.x, s.y - hc.y) < Math.hypot(seeds[b].x - hc.x, seeds[b].y - hc.y) ? i : b, 0);
-  seeds[hi] = hc;
+  /* ---- territórios: grade 5×3 SIMÉTRICA (justa para os 4 cantos); cada tile vai para a semente mais perto (bordas onduladas)
+     cantos = terra natal de cada jogador (Nv 1) · faixa da borda = Nv 2–3, sem névoa · miolo = Nv 4 e a Fortaleza Negra (Nv 5) no centro */
+  const seeds = [], grid = [];
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) {
+    const mi = Math.min(i, 4 - i), mj = Math.min(j, 2 - j), sx = Math.sign(2 - i), sy = Math.sign(1 - j);
+    seeds.push({ x: (i + .5) * W / 5 + (hash(mi, mj, 201) - .5) * W / 5 * .4 * sx, y: (j + .5) * H / 3 + (hash(mi, mj, 202) - .5) * H / 3 * .4 * sy });
+    grid.push({ i, j });
+  }
+  const CORNER = [0, 4, 10, 14];   // sementes dos cantos, na ordem de HOMES
+  const hcs = HOMES.map(h => ({ x: h.x + 2.5 + (h.x < W / 2 ? 6 : -6), y: h.y + (h.y < H / 2 ? 5 : -3) }));
+  CORNER.forEach((s, k) => { seeds[s] = hcs[k]; });
   m.area = new Uint8Array(N);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const wx = x + (vnoise(x / 6, y / 6, 211) - .5) * 12, wy = y + (vnoise(x / 6, y / 6, 212) - .5) * 12;
@@ -253,12 +270,14 @@ export function genWorld() {
     seeds.forEach((s, i) => { const d = (s.x - wx) ** 2 + (s.y - wy) ** 2; if (d < bd) { bd = d; best = i; } });
     m.area[m.idx(x, y)] = best;
   }
-  // nível pela distância ao castelo: perto = fácil, longe = forte
-  const rank = seeds.map((s, i) => i).sort((a, b) => Math.hypot(seeds[a].x - hc.x, seeds[a].y - hc.y) - Math.hypot(seeds[b].x - hc.x, seeds[b].y - hc.y));
+  // nível pela posição: cantos fáceis, centro forte (igual para os 4 jogadores)
+  const LV = [1, 2, 3, 2, 1, 2, 4, 5, 4, 2, 1, 2, 3, 2, 1];
+  const NAME_AT = [0, 4, 11, 5, 1, 6, 12, 14, 13, 7, 2, 8, 10, 9, 3];   // índice em AREA_NAMES
   const areas = seeds.map((s, i) => {
-    const r = rank.indexOf(i);
-    return { id: i, name: AREA_NAMES[r], level: Math.min(5, 1 + Math.floor((r + 1) / 3)), home: i === hi, rank: r,
-      kind: i === hi ? 'wood' : AREA_KINDS[Math.floor(hash(i, 5, 221) * AREA_KINDS.length)], cx: 0, cy: 0, n: 0, near: new Set(), towers: [], spots: [] };
+    const slot = CORNER.indexOf(i), { i: gi, j: gj } = grid[i];
+    return { id: i, name: AREA_NAMES[NAME_AT[i]], level: LV[i], homeSlot: slot >= 0 ? slot : null, home: false, rank: NAME_AT[i],
+      edge: !(gj === 1 && gi >= 1 && gi <= 3),   // faixa da borda: sempre visível para todos
+      kind: slot >= 0 ? 'wood' : AREA_KINDS[Math.floor(hash(i, 5, 221) * AREA_KINDS.length)], cx: 0, cy: 0, n: 0, near: new Set(), towers: [], spots: [] };
   });
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const a = areas[m.area[m.idx(x, y)]];
@@ -267,10 +286,11 @@ export function genWorld() {
     if (y + 1 < H && m.area[m.idx(x, y + 1)] !== a.id) { a.near.add(m.area[m.idx(x, y + 1)]); areas[m.area[m.idx(x, y + 1)]].near.add(a.id); }
   }
   for (const a of areas) { a.cx /= a.n; a.cy /= a.n; a.r = Math.sqrt(a.n / Math.PI); }
-  const home = areas[hi]; home.cx = hc.x; home.cy = hc.y;
+  CORNER.forEach((s, k) => { areas[s].cx = hcs[k].x; areas[s].cy = hcs[k].y; });
 
   /* ---- lugares: torres, acampamentos (aleatórios entre os lugares da área) e cristal ---- */
-  const taken = [{ x: HOME.x + 2, y: HOME.y + 1, d: 9 }, ...WORLD_SITES.map(w => ({ x: w.x + 1, y: w.y, d: 6 }))];
+  const allSites = HOMES.flatMap(sitesFor);   // os 4 cantos têm Santuário e Masmorra reservados (o mapa é igual para todos)
+  const taken = [...HOMES.map(h => ({ x: h.x + 2, y: h.y + 1, d: 9 })), ...allSites.map(w => ({ x: w.x + 1, y: w.y, d: 6 }))];
   const free = (x, y, d) => taken.every(t => Math.hypot(t.x - x, t.y - y) >= (d + t.d) / 2);
   const inArea = (a, x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!m.in(x, y) || m.area[m.idx(x, y)] !== a.id) return false; return true; };
   /** sorteia (com semente fixa) um lugar dentro da área: ângulo perto de 'ang' (± jit) e raio entre rMin e rMax do tamanho da área */
@@ -286,12 +306,12 @@ export function genWorld() {
   };
   const towers = [], campSpots = [], crystals = [];
   for (const a of areas) {
-    const nt = a.home ? 2 : 2 + Math.floor(hash(a.id, 7, 221) * 3), rot = hash(a.id, 8, 221) * 6.28;
+    const nt = a.homeSlot != null ? 2 : 2 + Math.floor(hash(a.id, 7, 221) * 3), rot = hash(a.id, 8, 221) * 6.28;
     for (let k = 0; k < nt; k++) {   // torres espalhadas pela área (um setor para cada)
       const p = place(a, 2, 8, { ang: rot + k * 6.283 / nt, jit: 6.283 / nt, rMin: .4, rMax: .85, salt: k * 10 }) ?? place(a, 2, 7, { rMin: .15, rMax: .95, salt: 50 + k * 10 });
       if (p) { towers.push({ ...p, area: a.id }); a.towers.push(towers.length - 1); }
     }
-    const fw = a.level >= 5 ? 5 : 3, ns = a.home ? 2 : 3;
+    const fw = a.level >= 5 ? 5 : 3, ns = a.homeSlot != null ? 2 : 3;
     for (let k = 0; k < ns; k++) {   // lugares onde acampamento e covil podem aparecer
       const p = place(a, fw, 8, { rMin: 0, rMax: .75, salt: 100 + k * 10 }) ?? place(a, fw, 6, { rMin: 0, rMax: .95, salt: 150 + k * 10 });
       if (p) { campSpots.push({ ...p, area: a.id }); a.spots.push(campSpots.length - 1); }
@@ -300,14 +320,14 @@ export function genWorld() {
     if (c) crystals.push({ ...c, area: a.id });
   }
   // terra garantida (sem decoração) em volta do castelo, das construções, torres, acampamentos e cristais
-  m.rect(HOME.x - 2, HOME.y - 3, HOME.x + 8, HOME.y + 5, (x, y, i) => { m.land[i] = 1; m.reserved[i] = 1; });
-  for (const w of WORLD_SITES) m.rect(w.x - 2, w.y - 2, w.x + w.fw + 1, w.y + w.fh + 2, (xx, yy, i) => { m.land[i] = 1; m.reserved[i] = 1; });
+  for (const h of HOMES) m.rect(h.x - 3, h.y - 4, h.x + 8, h.y + 5, (x, y, i) => { m.land[i] = 1; m.reserved[i] = 1; });
+  for (const w of allSites) m.rect(w.x - 2, w.y - 2, w.x + w.fw + 1, w.y + w.fh + 2, (xx, yy, i) => { m.land[i] = 1; m.reserved[i] = 1; });
   for (const t of towers) m.rect(t.x - 2, t.y - 2, t.x + 3, t.y + 3, (xx, yy, i) => { m.land[i] = 1; m.reserved[i] = 1; });
   for (const s of campSpots) m.rect(s.x - 3, s.y - 2, s.x + 7, s.y + 4, (xx, yy, i) => { m.land[i] = 1; m.reserved[i] = 1; });
   for (const c of crystals) m.rect(c.x - 1, c.y - 1, c.x + 1, c.y + 1, (xx, yy, i) => { m.land[i] = 1; m.reserved[i] = 1; });
   // lagos: um pequeno em parte das áreas
   for (const a of areas) {
-    if (a.home || hash(a.id, 9, 231) < .35) continue;
+    if (a.homeSlot != null || hash(a.id, 9, 231) < .35) continue;
     const lx = a.cx + (hash(a.id, 10, 231) - .5) * a.r, ly = a.cy + (hash(a.id, 11, 231) - .5) * a.r * .7, r = 1.6 + hash(a.id, 12, 231) * 1.2;
     m.rect(Math.floor(lx - r), Math.floor(ly - r), Math.ceil(lx + r), Math.ceil(ly + r), (x, y, i) => {
       if (!m.reserved[i] && (x + .5 - lx) ** 2 + (y + .5 - ly) ** 2 < r * r) m.land[i] = 0;
@@ -340,8 +360,8 @@ export function genWorld() {
     if ((f > .6 && hash(x, y, 42) > .3) || hash(x, y, 43) > .97) m.plantTree(x, y, 1 + Math.floor(hash(x, y, 44) * 4));
   }
   // caminho do castelo até cada torre e lugar de acampamento (abre trilhas se preciso)
-  const start = { x: HOME.x + 2, y: HOME.y + 3 };
-  for (const p of [...towers.map(t => ({ x: t.x, y: t.y + 2 })), ...campSpots.map(s => ({ x: s.x + 1, y: s.y + 3 })), ...crystals.map(c => ({ x: c.x, y: c.y + 1 }))]) {
+  const start = { x: HOMES[0].x + 2, y: HOMES[0].y + 3 };   // tudo ligado ao 1º canto = tudo ligado entre si
+  for (const p of [...HOMES.slice(1).map(h => ({ x: h.x + 2, y: h.y + 3 })), ...allSites.map(w => ({ x: w.x + 1, y: w.y + w.fh + 1 })), ...towers.map(t => ({ x: t.x, y: t.y + 2 })), ...campSpots.map(s => ({ x: s.x + 1, y: s.y + 3 })), ...crystals.map(c => ({ x: c.x, y: c.y + 1 }))]) {
     for (let tries = 0; tries < 3; tries++) {
       const seen = m.reach(start.x, start.y);
       if (seen[m.idx(p.x, p.y)]) break;
@@ -362,7 +382,7 @@ export function genWorld() {
   m.decorate(90, .05, .03);
   m.computeCoast();
   for (const a of areas) a.near = [...a.near];
-  m.world = { areas, towers, campSpots, crystals, home: hi };
+  m.world = { areas, towers, campSpots, crystals, homes: CORNER };
   return m;
 }
 

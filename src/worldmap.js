@@ -2,7 +2,7 @@
 // As tropas marcham pelo mapa (A*) e o combate é automático. Saque entregue ao voltar.
 import { TILE, areaFlag, badgeOf, AREA_CRYSTAL, campDef, campName, campTint, CAMP_RESPAWN, AREA, TOWER, CRYSTAL, HERO, HERO_SKILLS, HEROES, DUNGEON, ARROW_TOWER, COLORS, UNITS, MILITARY, PLAYER, RES_COLOR, GEM_DROP, afterDefense, RAID } from './config.js';
 import { A } from './assets.js';
-import { genWorld, HOME, WORLD_SITES, hash } from './tilemap.js';
+import { genWorld, HOME, HOMES, WORLD_SITES, setHomeSlot, hash } from './tilemap.js';
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 import { Pathfinder } from './pathfinding.js';
 import { Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Unit, Effect, FloatText, Arrow, dist } from './entities.js';
@@ -15,9 +15,16 @@ const MARCH_BOOST = { max: .5, near: 500, far: 1800, rate: .2 };
 const RANGE_LEASH = 520;   // guardas não perseguem além disso do posto
 const STRAT_ZOOM = .3;     // abaixo deste zoom o mundo vira o mapa político dos territórios
 
+/** cor do castelo de cada canto quando é de OUTRO jogador (o seu é sempre azul) */
+const RIVAL_COLORS = ['red', 'yellow', 'purple', 'black'];
+/** castelo de outro jogador: meio apagado enquanto o canto está vago */
+class RivalCastle extends Building { draw(ctx) { this.drawImg(ctx, this.img, this.who ? 1 : .55); } }
+
 export class WorldScene {
   constructor(state, hooks) {
     this.state = state; this.hooks = hooks;
+    this.slot = state.slot ?? 0;
+    setHomeSlot(this.slot);   // canto deste jogador (o terreno é o mesmo para os 4)
     this.map = genWorld();
     this.width = this.map.W * TILE; this.height = this.map.H * TILE;
     this.pf = new Pathfinder(this.map);
@@ -37,6 +44,14 @@ export class WorldScene {
       m.rect(x, y, x + 1, y, (xx, yy, i) => { m.block[i] = 1; });
     }
     m.rect(HOME.x, HOME.y, HOME.x + 4, HOME.y + 1, (x, y, i) => { m.block[i] = 1; });
+    // castelos dos outros 3 cantos (vagos até um jogador entrar)
+    this.rivals = HOMES.map((h, k) => ({ slot: k, h })).filter(r => r.slot !== this.slot);
+    for (const r of this.rivals) {
+      r.color = RIVAL_COLORS[r.slot];
+      r.b = this.add(new RivalCastle({ x: r.h.x, y: r.h.y, fw: 5, fh: 2, baseY: 246, team: r.color, img: A.buildings[r.color].Castle }));
+      r.b.who = null;
+      m.rect(r.h.x, r.h.y, r.h.x + 4, r.h.y + 1, (x, y, i) => { m.block[i] = 1; });
+    }
 
     for (const t of L.trees) this.add(new Tree(t));
     for (const g of L.gold) this.add(new GoldRock((g.x + .5) * TILE, g.y * TILE + 52, g.kind));
@@ -48,14 +63,16 @@ export class WorldScene {
     // territórios: torres de controle (fixas) e inimigos que aparecem em lugares aleatórios de cada área
     const Wd = m.world;
     this.areas = Wd.areas;
+    for (const a of this.areas) { a.home = a.homeSlot === this.slot; a.rival = a.homeSlot != null && !a.home; }
     this.raids = [];
     this.camps = [];
     Wd.towers.forEach((t, i) => {   // torres primeiro: camps[i] é a torre i
-      const a = this.areas[t.area], def = campDef(a.level, 'tower');
+      const a = this.areas[t.area]; if (a.rival) return;   // terra natal de outro jogador: protegida
+      const def = campDef(a.level, 'tower');
       m.rect(t.x, t.y, t.x + def.fw - 1, t.y + def.fh - 1, (xx, yy, k) => { m.block[k] = 1; });
       this.camps.push({ slot: 'T' + i, kind: 'tower', x: t.x, y: t.y, spot: -1, level: a.level, def, color: def.color, building: null, guards: [], deadUntil: 0, cool: 0, region: a.id });
     });
-    for (const a of this.areas) for (const kind of ['camp', 'monster']) {
+    for (const a of this.areas) for (const kind of a.rival ? [] : ['camp', 'monster']) {
       const def = campDef(a.level, kind);
       this.camps.push({ slot: (kind === 'camp' ? 'C' : 'D') + a.id, kind, x: 0, y: 0, spot: -1, level: a.level, def, color: def.color, building: null, guards: [], deadUntil: 0, cool: 0, region: a.id });
     }
@@ -78,9 +95,10 @@ export class WorldScene {
     this.fogMask = document.createElement('canvas'); this.fogMask.width = m.W; this.fogMask.height = m.H;
     // cristais arcanos espalhados pelos campos (um por área)
     this.crystals = Wd.crystals.map((c, i) => {
+      if (this.areas[c.area].rival) return null;
       m.block[m.idx(c.x, c.y)] = 1;
       return this.add(new CrystalNode(this, i, (c.x + .5) * TILE, (c.y + .5) * TILE + 18));
-    });
+    }).filter(Boolean);
     // Santuário das Mil Luas e Masmorra Abissal (construções do mundo)
     this.sites = WORLD_SITES.map(w => {
       m.rect(w.x, w.y, w.x + w.fw - 1, w.y + w.fh - 1, (xx, yy, i) => { m.block[i] = 1; });
@@ -104,7 +122,13 @@ export class WorldScene {
   areaPay(a) { const k = 1 + this.state.bonus().mineGold; return Object.fromEntries(Object.entries(AREA.pay(a.level, a.kind)).map(([r, v]) => [r, Math.round(v * k)])); }
   /** conhecida: a do castelo e as que têm torre sua · visível: conhecidas e vizinhas delas */
   areaKnown(a) { return a.home || this.areaOwned(a) > 0; }
-  areaVisible(a) { return this.areaKnown(a) || a.near.some(i => this.areaKnown(this.areas[i])); }
+  areaVisible(a) { return a.edge || this.areaKnown(a) || a.near.some(i => this.areaOwned(this.areas[i]) > 0); }   // a faixa da borda é aberta para todos; névoa só no miolo
+  /** jogadores do mesmo mapa: [{ slot, username, crest, kingdom }] (os cantos sem ninguém ficam vagos) */
+  setRivals(list = []) { for (const r of this.rivals) r.b.who = list.find(p => p.slot === r.slot) ?? null; }
+  pickRival(wx, wy) { return this.rivals.find(r => Math.abs(wx - r.b.x) < 170 && wy < r.b.y + 40 && wy > r.b.y - 240) ?? null; }
+  rivalName(r) { return r.b.who ? `${r.b.who.crest ?? '👤'} ${r.b.who.username}` : 'Canto vago'; }
+  /** direção do centro do mapa a partir do castelo (para a câmera abrir olhando para o mapa) */
+  get toCenter() { return { x: this.home.x < this.width / 2 ? 1 : -1, y: this.home.y < this.height / 2 ? 1 : -1 }; }
   /** atualiza quem domina cada área: começa ou para a renda (state.areaCtl) */
   syncAreas(first = false) {
     const st = this.state;
@@ -922,6 +946,7 @@ export class WorldScene {
       }
     }
     pill(ctx, 'Sua Vila', this.home.x, this.home.y - 262, { size: 18, border: '#4fb4ff', bg: 'rgba(29,79,143,.9)' });
+    for (const r of this.rivals) pill(ctx, this.rivalName(r), r.b.x, r.b.y - 262, r.b.who ? { size: 18, border: COLORS[r.color].color, bg: 'rgba(90,24,20,.9)' } : { size: 16, bg: 'rgba(43,29,19,.7)' });
     this.drawAreaLabels(ctx, cam);
     this.drawAreaFlags(ctx, cam, t);
     this.drawFogLabels(ctx, cam);
@@ -1002,8 +1027,9 @@ export class WorldScene {
       }
       if (!fog) {
         ctx.font = `800 ${Math.round(11 * k)}px "Fredoka", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-        ctx.lineWidth = 3 * k; ctx.strokeStyle = '#2b1d13'; ctx.strokeText(`🏰 ${own}/${a.towers.length}`, f.x, f.y + 8 * k);
-        ctx.fillStyle = ctl ? '#8fd0ff' : '#fff6dd'; ctx.fillText(`🏰 ${own}/${a.towers.length}`, f.x, f.y + 8 * k);
+        ctx.lineWidth = 3 * k; ctx.strokeStyle = '#2b1d13'; const txt = a.rival ? '🛡 terra natal' : `🏰 ${own}/${a.towers.length}`;
+        ctx.strokeText(txt, f.x, f.y + 8 * k);
+        ctx.fillStyle = ctl ? '#8fd0ff' : '#fff6dd'; ctx.fillText(txt, f.x, f.y + 8 * k);
       }
       ctx.restore();
     }
@@ -1018,7 +1044,7 @@ export class WorldScene {
       if (x < v.x0 - 300 || x > v.x1 + 300 || y < v.y0 - 200 || y > v.y1 + 200) continue;
       const own = this.areaOwned(a), ctl = this.areaControlled(a);
       ctx.save(); ctx.globalAlpha = .9;
-      pill(ctx, `${ctl ? '🏳 ' : ''}${a.name} · Nv ${a.level} · 🏰 ${own}/${a.towers.length}`, x, y, { size: Math.round(16 * z), pad: 6 * z, bg: ctl ? 'rgba(29,79,143,.85)' : 'rgba(43,29,19,.72)', border: ctl ? '#8fd0ff' : null });
+      pill(ctx, a.rival ? `🛡 ${a.name} · terra natal` : `${ctl ? '🏳 ' : ''}${a.name} · Nv ${a.level} · 🏰 ${own}/${a.towers.length}`, x, y, { size: Math.round(16 * z), pad: 6 * z, bg: ctl ? 'rgba(29,79,143,.85)' : 'rgba(43,29,19,.72)', border: ctl ? '#8fd0ff' : null });
       ctx.restore();
     }
   }
@@ -1081,10 +1107,11 @@ export class WorldScene {
     for (const s of this.sites) if (this.fog[s.region] <= .5) dot(s.b.x, s.b.y - 40, 7, s.id === 'sanctuary' ? '#c9a0ff' : '#ff7aa0');
     this.drawAreaFlags(ctx, cam, t);
     pill(ctx, '🏰 Sua Vila', this.home.x, this.home.y - 80 * z, { size: Math.round(15 * z), pad: 6 * z, bg: 'rgba(29,79,143,.95)', border: '#8fd0ff' });
+    for (const r of this.rivals) pill(ctx, this.rivalName(r), r.b.x, r.b.y - 80 * z, { size: Math.round(14 * z), pad: 6 * z, bg: r.b.who ? 'rgba(90,24,20,.92)' : 'rgba(43,29,19,.75)', border: r.b.who ? COLORS[r.color].color : null });
     for (const a of this.areas) {
       const x = a.cx * TILE, y = a.cy * TILE, fog = this.fog[a.id] > .5, own = this.areaOwned(a), ctl = this.areaControlled(a);
       pill(ctx, fog ? `☁ ${a.name}` : `${ctl ? '🏳 ' : ''}${a.name}`, x, y - 14 * z, { size: Math.round(15 * z), pad: 6 * z, bg: ctl ? 'rgba(29,79,143,.92)' : 'rgba(43,29,19,.85)', border: ctl ? '#8fd0ff' : null });
-      if (!fog) pill(ctx, `Nv ${a.level} · 🏰 ${own}/${a.towers.length}`, x, y + 12 * z, { size: Math.round(12 * z), pad: 5 * z, bg: 'rgba(43,29,19,.7)' });
+      if (!fog) pill(ctx, a.rival ? '🛡 Terra natal' : `Nv ${a.level} · 🏰 ${own}/${a.towers.length}`, x, y + 12 * z, { size: Math.round(12 * z), pad: 5 * z, bg: 'rgba(43,29,19,.7)' });
     }
   }
   /** minimapa: base do terreno + territórios, torres, castelo e tropas */
@@ -1097,6 +1124,7 @@ export class WorldScene {
       else if (c.building) { g.fillStyle = campTint(c); g.fillRect(c.x * s, c.y * s, c.def.fw * s, c.def.fh * s); }
     }
     g.fillStyle = '#1d4f8f'; g.fillRect(HOME.x * s, HOME.y * s, 5 * s, 2 * s);
+    for (const r of this.rivals) { g.fillStyle = r.b.who ? COLORS[r.color].color : '#8a7a6a'; g.fillRect(r.h.x * s, r.h.y * s, 5 * s, 2 * s); }
     g.fillStyle = '#9fe0ff';
     for (const u of this.units) if (u.side === 'player') g.fillRect(u.x / TILE * s - 1.5, u.y / TILE * s - 1.5, 3, 3);
     g.fillStyle = '#ff4a3a';

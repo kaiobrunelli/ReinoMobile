@@ -48,7 +48,7 @@ const game = {
     w.classList.add('in');
     setTimeout(() => {
       this.mode = this.mode === 'village' ? 'world' : 'village';
-      if (this.mode === 'world' && !this.world.marches.length) { const h = this.world.home; this.cams.world.x = h.x + 300; this.cams.world.y = h.y - 60; this.cams.world.clamp(); }
+      if (this.mode === 'world' && !this.world.marches.length) { const h = this.world.home; this.cams.world.x = h.x + 300 * this.world.toCenter.x; this.cams.world.y = h.y - 60; this.cams.world.clamp(); }
       w.classList.remove('in'); w.classList.add('out');
       setTimeout(() => { w.classList.remove('out'); this.switching = false; }, 450);
       this.hud.notice(this.mode === 'world' ? 'Mundo: clique num acampamento para atacar' : 'De volta à vila', 'gold');
@@ -113,7 +113,7 @@ function frame(now) {
   game.renderer.draw(game.scene, game.cam, dt, game.t);
   game.hud.update(game.t);
   if ((saveT += dt) > 3) { saveT = 0; game.state.save(); }
-  if (game.online?.mode === 'online' && (cloudT += dt) > 60) { cloudT = 0; game.online.pushSave(localStorage.getItem('reino.vila.v1')).catch(() => {}); }   // nuvem a cada minuto
+  if (game.online?.mode === 'online' && (cloudT += dt) > 60) { cloudT = 0; game.online.pushSave(localStorage.getItem('reino.vila.v1')).catch(() => {}); game.online.fetchRivals().then(l => l && game.world.setRivals(l)).catch(() => {}); }   // nuvem a cada minuto
   requestAnimationFrame(frame);
 }
 
@@ -282,6 +282,8 @@ function click(w, mouse, shift = false) {
     const fog = W.fogInfo(w.x, w.y);
     if (fog) { game.hud.notice(`☁ ${fog.area.name}: capture uma torre numa área vizinha para revelar`, 'red', 3500); return; }
     if (W.pickHome(w.x, w.y)) { game.toggleMode(); return; }
+    const rv = W.pickRival(w.x, w.y);
+    if (rv) { game.hud.notice(rv.b.who ? `👑 ${rv.b.who.kingdom ?? 'Reino'} de ${rv.b.who.username}: terra natal protegida · ataques entre jogadores chegam na próxima fase` : '🏳 Canto vago: outro jogador vai começar aqui', 'gold', 4500); return; }
     game.deselect();
   }
 }
@@ -302,6 +304,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     $('#loading').classList.add('done');
     await game.auth.run();
     await game.online.syncDown('reino.vila.v1').catch(() => false);   // online: o save da nuvem, se for mais novo
+    const seat = await game.online.joinWorld().catch(() => null);      // online: o canto deste jogador no mapa de 4
     game.t = 0;
     game.sound = new BattleSound();
     game.music = new Music();
@@ -313,6 +316,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     game.hoverSfx = new OneShot(HOVER_SRC, 0.12);  // abrir o popup de uma habilidade
     game.doneSfx = new OneShot(DONE_SRC, 0.195);  // construção ou melhoria concluída (15% + 30%)
     game.state = new GameState((t, p) => game.onState(t, p));
+    if (seat) game.state.changeSlot(seat.seat);
     const hooks = name => ({
       notice: (txt, kind, ms) => game.hud?.notice(txt, kind, ms),
       gems: () => game.hud?.bumpGems(),
@@ -326,6 +330,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     });
     game.village = new VillageScene(game.state, hooks('village'));
     game.world = new WorldScene(game.state, hooks('world'));
+    game.world.setRivals(game.online.rivals);
     game.cams = { village: new Camera(game.village), world: new Camera(game.world) };
     game.renderer = new Renderer(canvas);
     game.renderer.resize(Object.values(game.cams));
@@ -334,14 +339,14 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     cv.x = c.x; cv.y = c.y + 40; cv.clamp();
     const cw = game.cams.world;
     cw.setZoom(Math.min(.9, Math.max(.5, innerWidth / 1900)));
-    cw.x = game.world.home.x + 300; cw.y = game.world.home.y; cw.clamp();
+    cw.x = game.world.home.x + 300 * game.world.toCenter.x; cw.y = game.world.home.y; cw.clamp();
     game.hud = new HUD(game);
     game.auth.renderChip();
     $('#btnGear').addEventListener('click', () => game.auth.renderAccount());
     $('#btnAccount').addEventListener('click', () => { game.auth.renderAccount(); game.hud.show('#settings'); });
     $('#loading').classList.add('done');
     const off = game.state.offline;
-    if (game.state.worldReset) setTimeout(() => game.hud.notice('🗺 O mundo cresceu e foi dividido em territórios com torres de controle: o progresso do mundo recomeçou (vila, tropas e heróis continuam)', 'gold', 8000), 3200);
+    if (game.state.worldReset) setTimeout(() => game.hud.notice('🗺 Mapa novo para 4 jogadores: seu castelo fica num dos cantos e a borda do mapa é aberta para todos. O progresso do mundo recomeçou (vila, tropas e heróis continuam)', 'gold', 9000), 3200);
     setTimeout(() => game.hud.notice(off > 60 ? `Bem-vindo de volta! A vila produziu por ${Math.round(off / 60)} min` : 'Bem-vindo à sua vila! Toque nos prédios', 'gold'), 600);
     requestAnimationFrame(t => { last = t; frame(t); });
   } catch (err) {

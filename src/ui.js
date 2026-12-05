@@ -861,7 +861,14 @@ export class HUD {
     const W = this.g.world, st = this.g.state, own = W.areaOwned(a), n = a.towers.length, need = W.areaNeed(a), ctl = W.areaControlled(a), fog = W.fog[a.id] > .5;
     const e = st.areaCtl[a.id], left = e ? Math.max(0, Math.ceil(e.next - st.now)) : 0;
     const key = 'area:' + a.id + ':' + own + ':' + fog + ':' + left;
-    if (this.tipId !== key) {
+    if (a.rival && this.tipId !== key) {   // terra natal de outro jogador
+      this.tipId = key;
+      const r = W.rivals.find(x => x.slot === a.homeSlot), who = r?.b.who;
+      this.skillTip.innerHTML = `<div class="stip__head"><span class="stip__thumb stip__thumb--badge"><img src="${badgeUrl(a)}" alt=""></span>
+          <div><b>${a.name}</b><small>Terra natal · canto de outro jogador</small></div></div>
+        <div class="stip__stats">${this.infoRow('Dono', who ? `${who.crest ?? '👤'} <b>${who.username}</b>${who.kingdom ? ' · ' + who.kingdom : ''}` : 'Vago (ainda sem jogador)')}</div>
+        <p class="stip__hint">🛡 Protegida: não dá para tomar as torres de uma terra natal</p>`;
+    } else if (!a.rival && this.tipId !== key) {
       this.tipId = key;
       const mm = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
       const foes = W.camps.filter(c => c.region === a.id && c.kind !== 'tower' && c.building).map(c => `${c.def.monster ? '💀' : '⚔'} ${campName(c)}`);
@@ -869,7 +876,7 @@ export class HUD {
       const F = fog ? { c: '#9aa5b1', b: '#e3e8ee', e: '?' } : areaFlag(a);
       this.skillTip.innerHTML = `<div class="stip__head"><span class="stip__thumb stip__thumb--badge${fog ? ' is-fog' : ''}"><img src="${badgeUrl(a)}" alt=""></span>
           <div><b>${a.name}</b><small>Território Nv ${a.level} · rende ${RES_NAME[a.kind].toLowerCase()}</small></div></div>
-        ${fog ? '<p class="stip__desc">Terra ainda não explorada. Capture uma torre numa área vizinha para revelar.</p>' : ''}
+        ${fog ? '<p class="stip__desc">Miolo do mapa, coberto pela névoa. Capture uma torre numa área vizinha para revelar.</p>' : ''}
         <div class="stip__stats">
           ${this.infoRow('Dono', owner)}
           ${this.infoRow('Torres', `${own}/${n} · domina com ${need}`)}

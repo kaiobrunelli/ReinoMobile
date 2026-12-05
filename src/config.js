@@ -413,7 +413,7 @@ export const CAMP_RESPAWN = 45;          // segundos para o acampamento/covil re
    O mundo é dividido em ÁREAS. Cada área tem 2–4 TORRES de controle: com "need" delas (a maioria)
    a área é sua e paga uma renda a cada "cycle" segundos. Acampamentos e covis são inimigos que
    aparecem em lugares aleatórios da área (farm de saque, gemas, materiais e XP). */
-export const WORLD_VERSION = 3;            // 3: mapa 15% maior (147×92) ·            // mapa novo (128×80 com territórios): saves antigos recomeçam o mundo
+export const WORLD_VERSION = 4;            // 4: mapa de 4 jogadores (160×100, um castelo em cada canto) · 3: mapa 15% maior (147×92) ·            // 3: mapa 15% maior (147×92) ·            // mapa novo (128×80 com territórios): saves antigos recomeçam o mundo
 /* bandeira de cada território: cor do pano, cor da faixa e emblema (pelo nome da área) */
 export const AREA_FLAGS = {
   'Planície do Castelo': { c: '#3f7fd6', b: '#ffd84a', e: '🏰' },
