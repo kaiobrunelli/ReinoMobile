@@ -304,10 +304,10 @@ const BUILDINGS = {
                cost: [null, { gold: 340, wood: 340, meat: 85 }, { gold: 765, wood: 765, meat: 255 }], limit: [1, 1, 1] },
   lumber:    { name: 'Serraria', img: 'House1', fw: 3, fh: 2, baseY: 170, produces: 'wood',
                rate: [0.8, 1.4, 2.2], cap: [100, 220, 400], desc: 'Um lenhador corta madeira sem parar.',
-               cost: [{ gold: 50 }, { gold: 150, wood: 80 }, { gold: 350, wood: 200 }], limit: [1, 2, 3] },
+               cost: [{ gold: 50 }, { gold: 150, wood: 80 }, { gold: 350, wood: 200 }], limit: [3, 4, 5] },
   mine:      { name: 'Mina de Ouro', img: null, fw: 2, fh: 2, baseY: 0, produces: 'gold',
                rate: [0.6, 1.1, 1.8], cap: [100, 220, 400], desc: 'Um minerador extrai ouro da rocha.',
-               cost: [{ wood: 60 }, { wood: 160, gold: 60 }, { wood: 380, gold: 150 }], limit: [1, 2, 3] },
+               cost: [{ wood: 60 }, { wood: 160, gold: 60 }, { wood: 380, gold: 150 }], limit: [3, 4, 5] },
   farm:      { name: 'Fazenda', img: 'House2', fw: 3, fh: 2, baseY: 170, produces: 'meat',
                rate: [0.7, 1.2, 2.0], cap: [100, 220, 400], desc: 'Ovelhas e um pastor garantem a comida das tropas.',
                cost: [{ gold: 40, wood: 40 }, { gold: 120, wood: 120 }, { gold: 280, wood: 280 }], limit: [1, 2, 3] },
@@ -368,8 +368,8 @@ const IRON_PRICE = [12, 10, 8];
 const recipeCost = (id, lv, n) => Object.fromEntries(Object.entries(RECIPES[id].in(lv)).map(([k, v]) => [k, Math.ceil(v * n)]));
 
 const START = {
-  res: { gold: 5000, wood: 5000, meat: 5000, plank: 5000, iron: 5000, steel: 5000, crystal: 5000, arcane: 5000,
-         bone: 30, hide: 30, shadow: 30, shell: 30, horn: 30, star: 5, abyss: 3, seal: 30 },   // materiais e selos também de teste   // teste: tudo em 5000 (ajustar no fim do jogo)
+  res: { gold: 500, wood: 500, meat: 200, plank: 0, iron: 0, steel: 0, crystal: 0, arcane: 0,
+         bone: 0, hide: 0, shadow: 0, shell: 0, horn: 0, star: 0, abyss: 0, seal: 1 },   // começo normal de jogo (1 selo = 1 recrutamento na Taverna)
   buildings: [
     ['castle', 21, 13], ['lumber', 15, 13], ['mine', 29, 13], ['farm', 15, 18], ['house', 27, 18], ['barracks', 23, 18],
   ],
