@@ -7,7 +7,7 @@ import { ONLINE } from './config.js';
 
 const LS = 'reino.conta.v1';
 const RESERVED = ['admin', 'administrador', 'moderador', 'mod', 'reino', 'sistema', 'suporte', 'null', 'undefined', 'teste'];
-const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
+const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js';
 
 const loadScript = src => new Promise((res, rej) => {
   const s = document.createElement('script'); s.src = src; s.async = true;

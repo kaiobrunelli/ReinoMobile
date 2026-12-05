@@ -774,9 +774,9 @@ const ARROW_TOWER = { range: 420, dmg: 12, cd: 1.3 };
    Para ligar: siga server/LIGAR-ONLINE.md e preencha os 3 campos abaixo. A chave "anon" do Supabase
    pode ficar no jogo (as regras do banco protegem os dados); a chave "service_role" NUNCA entra aqui. */
 const ONLINE = {
-  enabled: false,
-  supabaseUrl: '',        // ex.: 'https://abcdefgh.supabase.co'
-  supabaseAnonKey: '',    // Project Settings → API → anon public
+  enabled: true,
+  supabaseUrl: 'https://qmcdwojpnsyawrofnmws.supabase.co',   // Project Settings → Data API → Project URL (ex.: 'https://abcdefgh.supabase.co')
+  supabaseAnonKey: 'sb_publishable_2TkVgKZo0gOkIOO9sRGWWw_l--p1NcT',   // chave PUBLICÁVEL (pode ficar no jogo). A sb_secret NUNCA entra aqui.
 };
 /* brasões que o jogador escolhe junto com o nome */
 const PLAYER_CRESTS = ['🦁', '🐺', '🦅', '🐉', '🦉', '🐻', '🦊', '🐗', '🦄', '🐍', '🦂', '👑'];
@@ -6246,7 +6246,7 @@ const { ONLINE } = __m['config'];
 
 const LS = 'reino.conta.v1';
 const RESERVED = ['admin', 'administrador', 'moderador', 'mod', 'reino', 'sistema', 'suporte', 'null', 'undefined', 'teste'];
-const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
+const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js';
 
 const loadScript = src => new Promise((res, rej) => {
   const s = document.createElement('script'); s.src = src; s.async = true;
