@@ -160,7 +160,8 @@ export class Online {
       .on('broadcast', { event: 'unlock' }, ({ payload }) => handlers.unlock?.(payload.slot))
       .on('broadcast', { event: 'garrison' }, ({ payload }) => handlers.garrison?.(payload.slot, payload.seat, payload.g))
       .on('broadcast', { event: 'hit' }, ({ payload }) => handlers.hit?.(payload.slot, payload.d))
-      .subscribe(st => { this.live = st === 'SUBSCRIBED'; });
+      .on('broadcast', { event: 'hello' }, () => handlers.hello?.())
+      .subscribe(st => { this.live = st === 'SUBSCRIBED'; if (this.live) ch.send({ type: 'broadcast', event: 'hello', payload: { seat: this.world.seat } }).catch(() => {}); });
     this.channel = ch;
     const seat = this.world.seat, send = (event, payload) => { if (this.live) ch.send({ type: 'broadcast', event, payload }).catch(() => {}); };
     return {
@@ -181,6 +182,12 @@ export class Online {
         send('garrison', { slot, seat, g });
         const { error } = await this.client.rpc('set_garrison', { w: this.world.id, s: slot, g });
         if (error) console.warn('set_garrison', error.message);
+      },
+      /** guarnição de uma torre direto do banco */
+      fetchGarrison: async slot => {
+        const { data, error } = await this.client.from('world_towers').select('garrison').eq('world_id', this.world.id).eq('slot', slot).maybeSingle();
+        if (error) { console.warn('fetchGarrison', error.message); return null; }
+        return data?.garrison ?? null;
       },
       /** baixas que você causou na guarnição de outro jogador */
       hitGarrison: async (slot, d) => {

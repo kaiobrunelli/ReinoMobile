@@ -2627,6 +2627,7 @@ class Unit extends Entity {
   }
 
   draw(ctx) {
+    if (this.hidden) return;
     if (this.ring) teamRing(ctx, this.x, this.y, this.ring, this.scale);
     if (this.flash > 0) { ctx.save(); ctx.filter = 'brightness(2.2) saturate(.4)'; }
     this.anim.draw(ctx, this.x, this.y, { flip: this.flip, alpha: this.fade ?? 1, scale: this.scale });
@@ -2754,7 +2755,7 @@ class Renderer {
 
     // barras de vida e nível das unidades
     for (const u of scene.units) {
-      if (!u.alive || !this.visible(cam, u, 120) || u.type === 'pawn' || (u.fade ?? 1) < 1) continue;
+      if (!u.alive || u.hidden || !this.visible(cam, u, 120) || u.type === 'pawn' || (u.fade ?? 1) < 1) continue;
       const y = u.y - (u.type === 'lancer' ? 112 : 92);
       if (!u.hideBar && (u.hp < u.maxHp || scene.alwaysBars)) this.hpBar(ctx, u.x, y, 44, u.hp / u.maxHp, u.team);
       if (u.level > 1) this.levelPips(ctx, u.x, u.hideBar ? y + 6 : y - 9, u.level);
@@ -3493,7 +3494,14 @@ class GhostUnit extends Entity {
     const fx = Math.abs(this.vx) > 10 ? this.vx : dx;
     if (Math.abs(fx) > 3) this.flip = fx < 0;
   }
-  draw(ctx) { teamRing(ctx, this.x, this.y, this.ring, this.scale); this.anim.draw(ctx, this.x, this.y, { flip: this.flip, scale: this.scale }); }
+  draw(ctx) {
+    teamRing(ctx, this.x, this.y, this.ring, this.scale); this.anim.draw(ctx, this.x, this.y, { flip: this.flip, scale: this.scale });
+    if (this.hpk != null && this.hpk < 1) {
+      const w = 40, y = this.y - 92 * this.scale;
+      ctx.fillStyle = 'rgba(20,12,8,.75)'; ctx.fillRect(this.x - w / 2 - 1, y - 1, w + 2, 7);
+      ctx.fillStyle = this.hpk > .5 ? '#7bd85a' : this.hpk > .25 ? '#f0c040' : '#e2533f'; ctx.fillRect(this.x - w / 2, y, w * Math.max(0, this.hpk), 5);
+    }
+  }
 }
 /** número estável de um acampamento ('C3', 'D3', 'T12') para o sorteio igual em todos os jogadores */
 const slotCode = s => (s.charCodeAt(0) * 1000) + (parseInt(s.slice(1), 10) || 0);
@@ -3564,6 +3572,8 @@ class WorldScene {
     this.pendingHits = {};   // baixas que você causou na guarnição de outro jogador (vão para o servidor)
     this.garSent = {};       // última guarnição sua publicada por torre
     this.lostAway = [];      // torres suas tomadas enquanto você estava fora
+    this.pvp = {};           // torres suas sendo atacadas por outro jogador agora: slot → { seen, by }
+    this.garT = 20;          // republica as guarnições de tempos em tempos (quem entrou depois também vê)
     if (sh) {
       for (const k of Object.keys(state.towers)) if (sh.towers[k] !== this.slot) delete state.towers[k];
       for (const [k, seat] of Object.entries(sh.towers)) { if (seat === this.slot) state.towers[k] = true; else { this.towerSeat[k] = seat; this.rivalGar[k] = sh.garrisons?.[k] ?? {}; } }
@@ -3847,12 +3857,20 @@ class WorldScene {
     // no meio do seu ataque, a notícia do dono pode chegar atrasada: só aceita baixas (não ressuscita quem você já derrubou)
     if (c && this.marches.some(m => m.camp === c && m.phase === 'go')) {
       const cur = this.rivalGar[slot]?.n ?? {}, n = {};
-      for (const [t, v] of Object.entries(g?.n ?? {})) n[t] = Math.min(v, cur[t] ?? 0);
+      for (const [t, v] of Object.entries(g?.n ?? {})) n[t] = Math.min(v, cur[t] ?? v);
       g = { ...g, n };
     }
     this.rivalGar[slot] = g ?? {};
     if (c) this.syncRivalGuards(c);
   }
+  /** lê a guarnição da torre do rival direto do banco (ao clicar e ao atacar) */
+  refreshRival(c) {
+    const seat = this.towerSeat[c.slot];
+    if (seat == null || !this.net?.fetchGarrison) return;
+    this.net.fetchGarrison(c.slot).then(g => { if (g && this.towerSeat[c.slot] === seat) this.remoteGarrison(c.slot, seat, g); });
+  }
+  /** alguém entrou no mapa: republica suas guarnições para ele ver */
+  remoteHello() { this.garSent = {}; }
   /** outro jogador matou tropas de uma guarnição (sua ou de um terceiro) */
   remoteHit(slot, d) {
     const c = this.camps.find(k => k.slot === slot); if (!c) return;
@@ -3908,14 +3926,33 @@ class WorldScene {
       if (!g) { g = { seat, units: [] }; this.ghosts.set(key, g); }
       g.seen = now;
       while (g.units.length > s.u.length) g.units.pop().alive = false;
-      s.u.forEach(([type, x, y, atk, hd = ''], i) => {
+      s.u.forEach(([type, x, y, atk, hd = '', hp], i) => {
         let u = g.units[i];
         if (!u || u.type !== type || u.hd !== hd) { if (u) u.alive = false; u = g.units[i] = this.add(new GhostUnit(color, type, x, y, hd)); u.type = type; }
-        u.fix(x, y, !!atk);
+        u.fix(x, y, !!atk); u.hpk = hp == null ? null : hp / 100;
+      });
+    }
+    // ataque a uma torre SUA: esconde seus guardas e mostra os que o atacante está simulando (mesma batalha nas duas telas)
+    for (const s of list) {
+      if (!s.t || !s.d || !this.state.towers[s.t]) continue;
+      const c = this.camps.find(k => k.slot === s.t); if (!c) continue;
+      if (!this.pvp[s.t]) this.hooks.notice(`⚔ ${this.seatName(seat)} está atacando sua torre em ${this.areas[c.region].name}!`, 'red', 6000);
+      this.pvp[s.t] = { seen: now, by: seat };
+      for (const u of this.guardsOf(c)) u.hidden = true;
+      if (c.tower && s.h != null) c.tower.hp = Math.max(1, c.tower.maxHp * s.h / 100);
+      const key = seat + ':def:' + s.t;
+      let g = this.ghosts.get(key);
+      if (!g) { g = { seat, units: [] }; this.ghosts.set(key, g); }
+      g.seen = now;
+      while (g.units.length > s.d.length) g.units.pop().alive = false;
+      s.d.forEach(([type, x, y, atk, , hp], i) => {
+        let u = g.units[i];
+        if (!u || u.type !== type) { if (u) u.alive = false; u = g.units[i] = this.add(new GhostUnit(PLAYER, type, x, y)); u.type = type; u.ring = COLORS[PLAYER].color; }
+        u.fix(x, y, !!atk); u.hpk = hp == null ? null : hp / 100;
       });
     }
     // marchas que esse jogador não mandou mais: acabaram
-    const ids = new Set(list.map(s => seat + ':' + s.id));
+    const ids = new Set(list.flatMap(s => s.t && s.d && this.state.towers[s.t] ? [seat + ':' + s.id, seat + ':def:' + s.t] : [seat + ':' + s.id]));
     for (const [k, g] of this.ghosts) if (g.seat === seat && !ids.has(k)) { for (const u of g.units) u.alive = false; this.ghosts.delete(k); }
   }
   /** pacote das suas marchas para os outros jogadores */
@@ -3923,10 +3960,18 @@ class WorldScene {
     const r = v => Math.round(v);
     const hd = u => (u.heroId && this.state.heroById(u.heroId)?.def) || '';
     return this.marches.map(m => ({ id: Math.round(m.id % 1e9), u: m.units.filter(u => u.alive).map(u => {
-      const e = [u.type, r(u.x), r(u.y), u.state === 'attack' ? 1 : 0], h = u.type === 'hero' ? hd(u) : '';
-      if (h) e.push(h);
+      const e = [u.type, r(u.x), r(u.y), u.state === 'attack' ? 1 : 0, u.type === 'hero' ? hd(u) : ''];
+      if (u.hp < u.maxHp) e.push(Math.round(u.hp / u.maxHp * 100));
       return e;
-    }) })).filter(s => s.u.length);
+    }), ...this.pvpPart(m) })).filter(s => s.u.length);
+  }
+  /** atacando a torre de outro jogador: manda os guardas dele (como você os vê) e a vida da torre, para ele ver a mesma batalha */
+  pvpPart(m) {
+    const c = m.camp;
+    if (!c || m.phase !== 'go' || !c.rivalTower || c.building !== c.rivalTower) return {};
+    const r = v => Math.round(v), b = c.building;
+    return { t: c.slot, h: Math.round(b.hp / b.maxHp * 100),
+      d: c.guards.filter(u => u.alive).map(u => [u.type, r(u.x), r(u.y), u.state === 'attack' ? 1 : 0, '', Math.round(u.hp / u.maxHp * 100)]) };
   }
   /* ---------- guarnição das torres ---------- */
   /** posto de vigia da i-ésima tropa (em fileiras na frente da torre) */
@@ -3972,7 +4017,7 @@ class WorldScene {
   recallGarrison(c, force = false) {
     const st = this.state, g = st.garrison[c.slot];
     if (!g || !st.garrisonOf(c.slot)) return 'Nenhuma tropa vigiando esta torre';
-    if (!force && this.raidOn(c)) return 'A torre está sob ataque: a guarnição não pode sair agora';
+    if (!force && (this.raidOn(c) || this.pvp[c.slot])) return 'A torre está sob ataque: a guarnição não pode sair agora';
     const house = Object.entries(g).reduce((s, [t, n]) => s + n * UNITS[t].house, 0);
     if (!force && st.armyUsed() + house > st.capacity()) return 'Sem vaga no exército: construa ou melhore Casas';
     for (const u of this.guardsOf(c)) { u.station = null; u.homeward = true; u.target = null; }
@@ -4087,6 +4132,7 @@ class WorldScene {
     }
     this.marches.push(march);
     this.netT = 0;
+    if (camp.rivalTower) this.refreshRival(camp);
     return '';
   }
   recall(march) {
@@ -4407,6 +4453,13 @@ class WorldScene {
       this.sentSquads = pk.length > 0;
       const now = performance.now();
       for (const [k, g] of this.ghosts) if (now - g.seen > 4000) { for (const u of g.units) u.alive = false; this.ghosts.delete(k); }
+      for (const [slot, P] of Object.entries(this.pvp)) if (now - P.seen > 2500 || !this.state.towers[slot]) {
+        const c = this.camps.find(k => k.slot === slot);
+        if (c) for (const u of this.guardsOf(c)) u.hidden = false;
+        for (const [k, g] of this.ghosts) if (k.endsWith(':def:' + slot)) { for (const u of g.units) u.alive = false; this.ghosts.delete(k); }
+        delete this.pvp[slot];
+      }
+      if ((this.garT -= .5) <= 0) { this.garT = 20; this.garSent = {}; }
     }
 
     for (const c of this.camps) {
@@ -4625,7 +4678,7 @@ class WorldScene {
       if (this.fog[c.region] > .3) continue;            // debaixo das nuvens: nada aparece
       const p = this.campCenter(c);
       if (this.isOwnedTower(c)) {
-        const h = c.tower, raid = this.raidOn(c), g = this.state.garrisonOf(c.slot), top = (h ? h.y - h.baseY : p.y - 226) + 4;
+        const h = c.tower, raid = this.raidOn(c) || this.pvp[c.slot], g = this.state.garrisonOf(c.slot), top = (h ? h.y - h.baseY : p.y - 226) + 4;
         pill(ctx, '🏳 Sua torre', p.x, top - 16, { size: 15, border: '#4fb4ff', bg: 'rgba(29,79,143,.9)' });
         if (h && h.hp < h.maxHp) this.hpBar(ctx, h.x, top + 4, 90, h.hp / h.maxHp);
         if (raid) pill(ctx, '⚔ Sob ataque!', p.x, top - 46 - Math.abs(Math.sin(t * 4)) * 4, { size: 16, bg: 'rgba(150,30,30,.92)', border: '#ff8a7a' });
@@ -6760,7 +6813,8 @@ class Online {
       .on('broadcast', { event: 'unlock' }, ({ payload }) => handlers.unlock?.(payload.slot))
       .on('broadcast', { event: 'garrison' }, ({ payload }) => handlers.garrison?.(payload.slot, payload.seat, payload.g))
       .on('broadcast', { event: 'hit' }, ({ payload }) => handlers.hit?.(payload.slot, payload.d))
-      .subscribe(st => { this.live = st === 'SUBSCRIBED'; });
+      .on('broadcast', { event: 'hello' }, () => handlers.hello?.())
+      .subscribe(st => { this.live = st === 'SUBSCRIBED'; if (this.live) ch.send({ type: 'broadcast', event: 'hello', payload: { seat: this.world.seat } }).catch(() => {}); });
     this.channel = ch;
     const seat = this.world.seat, send = (event, payload) => { if (this.live) ch.send({ type: 'broadcast', event, payload }).catch(() => {}); };
     return {
@@ -6781,6 +6835,12 @@ class Online {
         send('garrison', { slot, seat, g });
         const { error } = await this.client.rpc('set_garrison', { w: this.world.id, s: slot, g });
         if (error) console.warn('set_garrison', error.message);
+      },
+      /** guarnição de uma torre direto do banco */
+      fetchGarrison: async slot => {
+        const { data, error } = await this.client.from('world_towers').select('garrison').eq('world_id', this.world.id).eq('slot', slot).maybeSingle();
+        if (error) { console.warn('fetchGarrison', error.message); return null; }
+        return data?.garrison ?? null;
       },
       /** baixas que você causou na guarnição de outro jogador */
       hitGarrison: async (slot, d) => {
@@ -7256,7 +7316,7 @@ function click(w, mouse, shift = false) {
     if (site) { game.hud.openSite(site); return; }
     const c = W.pickCamp(w.x, w.y);
     if (c && c.kind === 'tower' && !c.building && !W.isOwnedTower(c) && W.towerSeat[c.slot] == null) { game.hud.notice(`Torre em ruínas: os inimigos reocupam em ${Math.max(0, Math.ceil(c.deadUntil - game.state.now))}s`, 'red'); return; }
-    if (c) { W.selected = c; if (W.isOwnedTower(c)) game.hud.openMine(c); else game.hud.openCamp(c); return; }
+    if (c) { W.selected = c; if (W.isOwnedTower(c)) game.hud.openMine(c); else { if (c.rivalTower) W.refreshRival(c); game.hud.openCamp(c); } return; }
     const fog = W.fogInfo(w.x, w.y);
     if (fog) { game.hud.notice(`☁ ${fog.area.name}: capture uma torre numa área vizinha para revelar`, 'red', 3500); return; }
     if (W.pickHome(w.x, w.y)) { game.toggleMode(); return; }
@@ -7318,6 +7378,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
       unlock: slot => game.world.remoteUnlock(slot),
       garrison: (slot, s, g) => game.world.remoteGarrison(slot, s, g),
       hit: (slot, d) => game.world.remoteHit(slot, d),
+      hello: () => game.world.remoteHello(),
     });
     game.cams = { village: new Camera(game.village), world: new Camera(game.world) };
     game.renderer = new Renderer(canvas);

@@ -385,6 +385,7 @@ export class Unit extends Entity {
   }
 
   draw(ctx) {
+    if (this.hidden) return;
     if (this.ring) teamRing(ctx, this.x, this.y, this.ring, this.scale);
     if (this.flash > 0) { ctx.save(); ctx.filter = 'brightness(2.2) saturate(.4)'; }
     this.anim.draw(ctx, this.x, this.y, { flip: this.flip, alpha: this.fade ?? 1, scale: this.scale });

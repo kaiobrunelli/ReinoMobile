@@ -299,7 +299,7 @@ function click(w, mouse, shift = false) {
     if (site) { game.hud.openSite(site); return; }
     const c = W.pickCamp(w.x, w.y);
     if (c && c.kind === 'tower' && !c.building && !W.isOwnedTower(c) && W.towerSeat[c.slot] == null) { game.hud.notice(`Torre em ruínas: os inimigos reocupam em ${Math.max(0, Math.ceil(c.deadUntil - game.state.now))}s`, 'red'); return; }
-    if (c) { W.selected = c; if (W.isOwnedTower(c)) game.hud.openMine(c); else game.hud.openCamp(c); return; }
+    if (c) { W.selected = c; if (W.isOwnedTower(c)) game.hud.openMine(c); else { if (c.rivalTower) W.refreshRival(c); game.hud.openCamp(c); } return; }
     const fog = W.fogInfo(w.x, w.y);
     if (fog) { game.hud.notice(`☁ ${fog.area.name}: capture uma torre numa área vizinha para revelar`, 'red', 3500); return; }
     if (W.pickHome(w.x, w.y)) { game.toggleMode(); return; }
@@ -361,6 +361,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
       unlock: slot => game.world.remoteUnlock(slot),
       garrison: (slot, s, g) => game.world.remoteGarrison(slot, s, g),
       hit: (slot, d) => game.world.remoteHit(slot, d),
+      hello: () => game.world.remoteHello(),
     });
     game.cams = { village: new Camera(game.village), world: new Camera(game.world) };
     game.renderer = new Renderer(canvas);

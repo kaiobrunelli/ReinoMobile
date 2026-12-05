@@ -114,7 +114,7 @@ export class Renderer {
 
     // barras de vida e nível das unidades
     for (const u of scene.units) {
-      if (!u.alive || !this.visible(cam, u, 120) || u.type === 'pawn' || (u.fade ?? 1) < 1) continue;
+      if (!u.alive || u.hidden || !this.visible(cam, u, 120) || u.type === 'pawn' || (u.fade ?? 1) < 1) continue;
       const y = u.y - (u.type === 'lancer' ? 112 : 92);
       if (!u.hideBar && (u.hp < u.maxHp || scene.alwaysBars)) this.hpBar(ctx, u.x, y, 44, u.hp / u.maxHp, u.team);
       if (u.level > 1) this.levelPips(ctx, u.x, u.hideBar ? y + 6 : y - 9, u.level);
