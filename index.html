@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#47a9b0">
+<title>Reino — Vila e Mundo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-mode="village">
+
+<canvas id="game" aria-label="Mapa do reino"></canvas>
+
+<!-- ===== topo ===== -->
+<header class="hud-top">
+  <section class="wood res" aria-label="Recursos">
+    <div class="res__row" title="Ouro"><img data-uic="coins"><b id="res-gold">0</b></div>
+    <div class="res__row" title="Madeira"><img data-uic="log"><b id="res-wood">0</b></div>
+    <div class="res__row" title="Carne (comida das tropas)"><img data-uic="meat"><b id="res-meat">0</b></div>
+    <div class="res__row" title="Exército / moradia"><img data-uic="swords"><b id="res-army">0</b></div>
+    <div class="res__row" title="Madeira refinada (Ferraria)"><img src="assets/ui/res/plank.png" alt=""><b id="res-plank">0</b></div>
+    <div class="res__row" title="Ferro (compre no Mercado)"><img src="assets/ui/res/iron.png" alt=""><b id="res-iron">0</b></div>
+    <div class="res__row" title="Aço (Ferraria)"><img src="assets/ui/res/steel.png" alt=""><b id="res-steel">0</b></div>
+    <div class="res__row" title="Construtores livres"><img data-uic="pickaxe"><b id="res-builders">0</b></div>
+    <div class="res__row" title="Cristal bruto (brota nos campos do Mundo)"><img src="assets/ui/icons/crystal_purple.png" alt=""><b id="res-crystal">0</b></div>
+    <div class="res__row" title="Gema arcana (lapidada na Ferraria · treina Magos)"><img src="assets/ui/res/arcane.png" alt=""><b id="res-arcane">0</b></div>
+    <div class="res__row res__row--gem" title="Gemas (árvore de habilidades)"><i class="gem"></i><b id="res-gems">0</b></div>
+  </section>
+
+  <div class="ribbon ribbon--yellow mode-title"><span id="modeTitle">Sua Vila</span></div>
+
+  <nav class="tools">
+    <button class="pchip" id="btnAccount" title="Conta"></button>
+    <button class="sq" id="btnHelp" title="Ajuda"><img data-uic="decree"></button>
+    <button class="sq sq--music" id="btnMusic" title="Música de fundo: ligar/desligar"><img data-icon="12"></button>
+    <button class="sq" id="btnGear" title="Opções"><img data-uic="gear"></button>
+  </nav>
+</header>
+
+<div class="notice" id="notice"><span></span></div>
+
+<!-- quantitativo de tropas -->
+<aside class="paper troops" id="troops" aria-label="Exército">
+  <button class="troops__head" id="troopsToggle" title="Mostrar/ocultar">
+    <img data-uic="swords"><b>Exército</b><span id="troopsTotal">0/0</span><i class="troops__caret">▾</i>
+  </button>
+  <div class="troops__list" id="troopsList"></div>
+</aside>
+
+<!-- marchas em andamento (mundo) -->
+<aside class="paper marches-box world-only" aria-label="Marchas"><h3>Marchas</h3><div id="marches"></div></aside>
+
+<!-- ===== base ===== -->
+<footer class="hud-bottom">
+  <!-- barra de ações no centro (estilo barra de habilidades) -->
+  <nav class="skillbar" aria-label="Ações">
+    <button class="skill village-only" id="btnBuild" title="Construir (B)"><span class="skill__btn" data-aicon="build"></span><kbd>B</kbd><b>Construir</b></button>
+    <button class="skill village-only" id="btnUpgrades" title="Melhorias de tropa (U)"><span class="skill__btn" data-aicon="upgrades"></span><kbd>U</kbd><b>Melhorias</b>
+      <small class="chip" id="researchChip" hidden></small></button>
+    <button class="skill village-only" id="btnSkills" title="Árvore de habilidades (H)"><span class="skill__btn" data-aicon="skills"></span><kbd>H</kbd><b>Habilidades</b>
+      <small class="skill__badge skill__badge--gem" id="skillBadge" hidden></small></button>
+    <button class="skill village-only" id="btnCollect" title="Coletar todos os recursos (C)"><span class="skill__btn" data-aicon="collect"></span><kbd>C</kbd><b>Coletar</b>
+      <small class="skill__badge" id="collectBadge" hidden></small></button>
+    <!-- trocar vila ⇄ mundo: no canto direito da barra, 10% maior -->
+    <button class="skill skill--mode" id="btnMode" title="Trocar entre Vila e Mundo (M)">
+      <span class="skill__btn village-only" data-aicon="world"></span><span class="skill__btn world-only" data-aicon="village"></span>
+      <kbd>M</kbd><b class="village-only">Mundo</b><b class="world-only">Vila</b>
+    </button>
+  </nav>
+  <div class="right">
+    <section class="wood minimap-box world-only"><canvas id="minimap" aria-label="Minimapa"></canvas></section>
+  </div>
+</footer>
+
+<!-- menu do prédio / acampamento (centro da tela) -->
+<div class="modal modal--panel" id="panelModal">
+  <section class="paper panel" id="panel"></section>
+</div>
+
+<!-- barra de posicionamento -->
+<div class="paper placebar" id="placebar">
+  <b id="placeName"></b>
+  <button class="sbtn sbtn--ok" id="btnPlaceOk">✓ Construir aqui</button>
+  <button class="sbtn sbtn--no" id="btnPlaceNo">✕</button>
+</div>
+
+<!-- loja -->
+<div class="modal" id="shop">
+  <div class="banner banner--wide">
+    <h2>Construir</h2>
+    <p class="sub">Cada obra leva 8 segundos e ocupa um construtor — o tempo começa quando ele chega.</p>
+    <div class="shop-grid" id="shopGrid"></div>
+    <button class="big" data-close>Fechar</button>
+  </div>
+</div>
+
+<!-- melhorias -->
+<div class="modal" id="upgrades">
+  <div class="banner banner--wide">
+    <h2>Melhorias de tropa</h2>
+    <p class="sub">Nível 1 → 2 → 3: mais ataque e mais vida. Exige o nível do Castelo e do prédio que treina a tropa.</p>
+    <div class="upg-list" id="upgList"></div>
+    <button class="big" data-close>Fechar</button>
+  </div>
+</div>
+
+<div class="rts-hint" id="rtsHint"></div>
+
+<!-- árvore de habilidades -->
+<div class="modal" id="skills">
+  <div class="banner banner--wide">
+    <h2>Árvore de habilidades</h2>
+    <p class="sub">Todo acampamento destruído dá <b>gemas</b> (Nv 1: 1 · Nv 5: 6). Gaste-as para fortalecer todas as suas tropas — vale para as próximas marchas.</p>
+    <div class="gem-total"><i class="gem"></i><b id="gemTotal">0</b><span>gemas</span></div>
+    <div class="skillbook" id="skillTree"></div>
+    <button class="big" data-close>Fechar</button>
+  </div>
+</div>
+
+<!-- herói comandante: status e talentos -->
+<div class="modal" id="hero">
+  <div class="banner banner--wide">
+    <h2>Heróis</h2>
+    <div class="hroster" id="heroRoster"></div>
+    <div class="ptabs htabs" id="heroTabs" role="tablist">
+      <button class="ptab" data-htab="ficha" role="tab"><span>⭐</span>Ficha</button>
+      <button class="ptab" data-htab="cmd" role="tab"><span>🚩</span>Comando, talentos e equipamento</button>
+    </div>
+    <div class="hf-wrap" id="heroFicha"></div>
+    <div class="hero-body" id="heroBody"></div>
+    <button class="big" data-close>Fechar</button>
+  </div>
+</div>
+
+<!-- marcha -->
+<div class="modal" id="march">
+  <div class="banner">
+    <h2 id="marchTitle">Atacar</h2>
+    <p class="sub">Escolha as tropas. Elas marcham pelo mapa e lutam sozinhas.</p>
+    <div class="march-body" id="marchBody"></div>
+    <div class="row">
+      <button class="big big--red" id="btnMarch">Marchar!</button>
+      <button class="big" data-close>Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ajuda -->
+<div class="modal" id="help">
+  <div class="banner">
+    <h2>Como jogar</h2>
+    <ul>
+      <li><b>Vila:</b> toque num prédio para ver detalhes, coletar, melhorar ou treinar. Toque nas <b>bolhas</b> para coletar.</li>
+      <li><b>Construir</b>: escolha o prédio, posicione e confirme. Toda obra leva <b>8s</b>, contados a partir da chegada do construtor (2 construtores).</li>
+      <li><b>Serraria, Mina e Fazenda</b> geram madeira, ouro e carne. Melhore para produzir mais. <b>Casas</b> aumentam o exército.</li>
+      <li><b>Mundo:</b> cada território tem <b>torres de controle</b>. Capture a maioria delas e a área é sua: ela paga uma renda de tempos em tempos. Acampamentos e covis aparecem em lugares aleatórios — bons para saque, gemas e XP. Afaste bem o zoom para ver o mapa dos territórios.</li>
+      <li><b>Quartel, Arquearia, Mosteiro</b> treinam tropas — <b>3s</b> cada. <b>Melhorias</b> sobem as tropas para Nv 2 e 3.</li>
+      <li><b>Mundo:</b> toque num acampamento e ataque. A batalha é automática e o saque chega quando as tropas voltam.</li>
+      <li><b>Gemas</b> caem de todo acampamento destruído. Use na <b>Árvore de habilidades</b> para ganhar ataque, vida e defesa.</li>
+      <li>Arrastar move a câmera · roda/pinça dá zoom · <b>M</b> troca vila/mundo · <b>B</b> construir · <b>U</b> melhorias · <b>H</b> habilidades · <b>Esc</b> cancela.</li>
+    </ul>
+    <button class="big" data-close>Entendi</button>
+  </div>
+</div>
+
+<!-- opções -->
+<div class="modal" id="settings">
+  <div class="banner">
+    <h2>Opções</h2>
+    <h3 class="vol-title">Conta</h3>
+    <div class="acct" id="acctBox"></div>
+    <h3 class="vol-title">Volume</h3>
+    <div class="vol" id="volumes">
+      <label class="vol__row"><span class="vol__name">🔊 Geral</span><input type="range" min="0" max="100" step="5" data-vol="master"><output data-vol-out="master">100%</output></label>
+      <label class="vol__row"><span class="vol__name">🎵 Música</span><input type="range" min="0" max="100" step="5" data-vol="music"><output data-vol-out="music">100%</output></label>
+      <label class="vol__row"><span class="vol__name">⚔ Efeitos</span><input type="range" min="0" max="100" step="5" data-vol="sfx"><output data-vol-out="sfx">100%</output></label>
+    </div>
+    <p class="vol-hint">Efeitos: batalha, marcha, obras, madeira, mina e cliques. O botão 🎵 do topo liga/desliga só a música.</p>
+    <p id="saveWhere">O progresso é salvo neste navegador automaticamente.</p>
+    <div class="row">
+      <button class="big big--red" id="btnReset">Recomeçar vila</button>
+      <button class="big" data-close>Fechar</button>
+    </div>
+  </div>
+</div>
+
+<!-- transição entre vila e mundo -->
+<div class="wipe" id="wipe" aria-hidden="true"><i></i><i></i><i></i></div>
+
+<!-- conta: entrar e escolher nome (aparece antes do jogo começar) -->
+<div class="auth" id="auth" hidden>
+  <div class="auth__card" data-step="login">
+    <div class="auth__logo"><span>👑</span><h1>Reino</h1><p>Construa sua vila, conquiste territórios e comande heróis.</p></div>
+    <p class="auth__badge" id="authBadge" hidden></p>
+    <button type="button" class="auth__google" id="authGoogle">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+      Entrar com Google</button>
+    <div class="auth__or"><span>ou</span></div>
+    <button type="button" class="auth__offline" id="authOffline">Jogar offline, sem conta</button>
+    <ul class="auth__perks">
+      <li>☁ Com conta, o reino fica salvo na nuvem e abre em qualquer computador</li>
+      <li>⚔ Em breve: outros jogadores no mesmo mundo, ranking e guildas</li>
+    </ul>
+    <p class="auth__err" id="authErr"></p>
+  </div>
+  <div class="auth__card" data-step="name" hidden>
+    <h2 id="nameTitle">Escolha seu nome</h2>
+    <p class="auth__sub" id="nameWho"></p>
+    <span class="auth__label">Brasão</span>
+    <div class="auth__crests" id="nameCrests"></div>
+    <label class="auth__field"><span>Nome de jogador</span><input id="nameInput" maxlength="16" autocomplete="off" spellcheck="false" placeholder="ex.: ReiCharles"><small id="nameMsg">3 a 16 letras, números ou _</small></label>
+    <label class="auth__field"><span>Nome do reino</span><input id="kingdomInput" maxlength="24" autocomplete="off" placeholder="Reino de …"></label>
+    <button type="button" class="auth__go is-off" id="nameGo">Confirmar e entrar</button>
+    <button type="button" class="auth__link" id="nameBack">Usar outra conta</button>
+  </div>
+</div>
+
+<div class="loading" id="loading">
+  <div class="loading__box">
+    <div class="ribbon ribbon--yellow"><span>Reino</span></div>
+    <div class="bar"><i id="loadBar"></i></div>
+    <small id="loadPct">0%</small>
+  </div>
+</div>
+
+<!-- reino.js é gerado a partir de src/ (npm run build:reino) e abre direto do disco, sem servidor -->
+<script src="reino.js"></script>
+</body>
+</html>

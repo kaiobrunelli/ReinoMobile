@@ -1,0 +1,9 @@
+# O jogo publicado precisa só de: index.html, reino.js, styles.css, assets/, "Tiny Swords (Free Pack)(1)/" e crono/
+# Fica de fora o que é ferramenta ou fonte (o jogo não carrega nada disto)
+package.json
+package-lock.json
+node_modules
+tools
+server
+src
+assets/ui/originais

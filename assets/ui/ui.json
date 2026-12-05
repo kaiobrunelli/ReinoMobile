@@ -1,0 +1,114 @@
+{
+ "paper": {
+  "w": 168,
+  "h": 153,
+  "left": 52,
+  "right": 52,
+  "top": 44,
+  "bottom": 45
+ },
+ "paper2": {
+  "w": 174,
+  "h": 151,
+  "left": 55,
+  "right": 55,
+  "top": 44,
+  "bottom": 43
+ },
+ "wood": {
+  "w": 232,
+  "h": 252,
+  "left": 84,
+  "right": 84,
+  "top": 85,
+  "bottom": 103
+ },
+ "banner": {
+  "w": 248,
+  "h": 243,
+  "left": 100,
+  "right": 84,
+  "top": 68,
+  "bottom": 111
+ },
+ "bar": {
+  "w": 112,
+  "h": 51,
+  "left": 24,
+  "right": 24,
+  "top": 51,
+  "bottom": 51
+ },
+ "barSmall": {
+  "w": 94,
+  "h": 19,
+  "left": 15,
+  "right": 15,
+  "top": 19,
+  "bottom": 19
+ },
+ "btnBig": {
+  "w": 154,
+  "h": 158,
+  "left": 45,
+  "right": 45,
+  "top": 47,
+  "bottom": 47
+ },
+ "btnBigDn": {
+  "w": 164,
+  "h": 149,
+  "left": 50,
+  "right": 50,
+  "top": 36,
+  "bottom": 49
+ },
+ "btnRed": {
+  "w": 154,
+  "h": 158,
+  "left": 45,
+  "right": 45,
+  "top": 47,
+  "bottom": 47
+ },
+ "btnRedDn": {
+  "w": 164,
+  "h": 149,
+  "left": 50,
+  "right": 50,
+  "top": 36,
+  "bottom": 49
+ },
+ "ribbon-blue": {
+  "w": 188,
+  "h": 60,
+  "left": 62,
+  "right": 62,
+  "top": 60,
+  "bottom": 60
+ },
+ "ribbon-red": {
+  "w": 188,
+  "h": 60,
+  "left": 62,
+  "right": 62,
+  "top": 60,
+  "bottom": 60
+ },
+ "ribbon-yellow": {
+  "w": 188,
+  "h": 60,
+  "left": 62,
+  "right": 62,
+  "top": 60,
+  "bottom": 60
+ },
+ "ribbon-purple": {
+  "w": 188,
+  "h": 60,
+  "left": 62,
+  "right": 62,
+  "top": 60,
+  "bottom": 60
+ }
+}

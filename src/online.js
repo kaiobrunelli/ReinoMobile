@@ -1,0 +1,134 @@
+// Camada online (contas e multijogador) — por enquanto DESLIGADA.
+// Desligada (padrão): o botão "Entrar com Google" abre um MODO DEMONSTRAÇÃO (conta de mentira, só neste
+// navegador) para ver todo o fluxo; "Jogar offline" joga sem conta. Nada sai do computador.
+// Para LIGAR: siga server/LIGAR-ONLINE.md (Supabase + Google) e preencha ONLINE em config.js.
+// Com ela ligada: login de verdade pelo Google (Supabase Auth), perfil com nome único e o save da vila na nuvem.
+import { ONLINE } from './config.js';
+
+const LS = 'reino.conta.v1';
+const RESERVED = ['admin', 'administrador', 'moderador', 'mod', 'reino', 'sistema', 'suporte', 'null', 'undefined', 'teste'];
+const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
+
+const loadScript = src => new Promise((res, rej) => {
+  const s = document.createElement('script'); s.src = src; s.async = true;
+  s.onload = res; s.onerror = () => rej(new Error('Não deu para carregar o serviço de login (sem internet?)'));
+  document.head.appendChild(s);
+});
+
+export class Online {
+  constructor() {
+    this.mode = 'none';      // none (ainda não escolheu) · offline (sem conta) · demo (servidor desligado) · online
+    this.user = null;        // { id, email, name }
+    this.profile = null;     // { username, kingdom, crest }
+    this.client = null;      // cliente do Supabase (só ligado)
+  }
+  /** a configuração está completa e ligada? */
+  get enabled() { return !!(ONLINE.enabled && ONLINE.supabaseUrl && ONLINE.supabaseAnonKey); }
+  /** o login do Google exige o jogo publicado num endereço http(s): aberto pelo arquivo não volta do Google */
+  get canRedirect() { return location.protocol === 'https:' || location.protocol === 'http:'; }
+
+  async init() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(LS) || 'null'); } catch { saved = null; }
+    if (this.enabled) {
+      try {
+        await loadScript(SUPABASE_JS);
+        this.client = window.supabase.createClient(ONLINE.supabaseUrl, ONLINE.supabaseAnonKey);
+        const { data } = await this.client.auth.getSession();   // volta do Google: a sessão vem no endereço
+        if (data.session) {
+          const u = data.session.user;
+          this.mode = 'online';
+          this.user = { id: u.id, email: u.email, name: u.user_metadata?.full_name ?? u.email };
+          await this.fetchProfile();
+          return this;
+        }
+      } catch (err) { console.warn(err); this.initError = err.message; }
+      if (saved?.mode === 'offline') this.mode = 'offline';   // quem escolheu jogar sem conta continua assim
+      return this;
+    }
+    if (saved && (saved.mode === 'offline' || saved.mode === 'demo')) Object.assign(this, { mode: saved.mode, user: saved.user ?? null, profile: saved.profile ?? null });
+    return this;
+  }
+  needsLogin() { return this.mode === 'none'; }
+  needsName() { return (this.mode === 'demo' || this.mode === 'online') && !this.profile?.username; }
+
+  /** botão "Entrar com Google" */
+  async signInGoogle() {
+    if (this.enabled) {
+      if (!this.canRedirect) throw new Error('Para entrar com o Google, abra o jogo pelo endereço publicado (https), não pelo arquivo.');
+      const { error } = await this.client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
+      if (error) throw error;
+      return 'redirect';   // a página vai para o Google e volta logada
+    }
+    // servidor desligado: conta de demonstração (só neste navegador)
+    this.mode = 'demo';
+    this.user = { id: 'demo-' + Math.random().toString(36).slice(2, 10), email: 'demonstracao@reino.local', name: 'Conta de demonstração' };
+    this.persist();
+    return 'demo';
+  }
+  playOffline() { this.mode = 'offline'; this.user = null; this.profile = null; this.persist(); }
+
+  /** regras do nome: 3 a 16 letras (sem acento), números ou _ */
+  static nameRule(n) {
+    if (!n) return 'Escolha um nome';
+    if (n.length < 3) return 'Mínimo de 3 caracteres';
+    if (n.length > 16) return 'Máximo de 16 caracteres';
+    if (!/^[A-Za-z0-9_]+$/.test(n)) return 'Use só letras sem acento, números ou _';
+    if (RESERVED.includes(n.toLowerCase())) return 'Esse nome é reservado';
+    return '';
+  }
+  /** '' se o nome pode ser usado; senão, o motivo */
+  async checkName(n) {
+    const why = Online.nameRule(n); if (why) return why;
+    if (this.mode === 'online') {
+      const { data, error } = await this.client.from('profiles').select('id').ilike('username', n).limit(1);
+      if (error) return 'Não deu para conferir o nome agora';
+      if (data.length && data[0].id !== this.user.id) return 'Esse nome já está em uso';
+      return '';
+    }
+    await new Promise(r => setTimeout(r, 250));   // demonstração: só as regras (sem servidor para conferir)
+    return '';
+  }
+  async setProfile({ username, kingdom, crest }) {
+    const why = await this.checkName(username); if (why) throw new Error(why);
+    const p = { username, kingdom: (kingdom || '').trim() || `Reino de ${username}`, crest: crest || '🦁' };
+    if (this.mode === 'online') {
+      const { error } = await this.client.from('profiles').upsert({ id: this.user.id, ...p, updated_at: new Date().toISOString() });
+      if (error) throw new Error(error.code === '23505' ? 'Esse nome já está em uso' : 'Não deu para salvar o perfil');
+    }
+    this.profile = p; this.persist();
+  }
+  async fetchProfile() {
+    const { data } = await this.client.from('profiles').select('username, kingdom, crest').eq('id', this.user.id).maybeSingle();
+    this.profile = data ?? null;
+  }
+  async signOut() {
+    if (this.mode === 'online') { try { await this.client.auth.signOut(); } catch {} }
+    this.mode = 'none'; this.user = null; this.profile = null;
+    try { localStorage.removeItem(LS); } catch {}
+  }
+  persist() { try { localStorage.setItem(LS, JSON.stringify({ mode: this.mode, user: this.user, profile: this.profile })); } catch {} }
+
+  /* ---------- save da vila na nuvem (só com o servidor ligado) ---------- */
+  /** envia o save local para a nuvem */
+  async pushSave(json) {
+    if (this.mode !== 'online' || !json) return false;
+    const { error } = await this.client.from('villages').upsert({ user_id: this.user.id, data: JSON.parse(json), updated_at: new Date().toISOString() });
+    this.lastPush = error ? null : Date.now();
+    return !error;
+  }
+  /** ao entrar: se a nuvem tem um save mais novo que o deste navegador, ele passa a valer */
+  async syncDown(key) {
+    if (this.mode !== 'online') return false;
+    const { data } = await this.client.from('villages').select('data').eq('user_id', this.user.id).maybeSingle();
+    if (!data?.data) return false;
+    let local = null; try { local = JSON.parse(localStorage.getItem(key) || 'null'); } catch {}
+    if ((data.data.savedAt ?? 0) > (local?.savedAt ?? 0)) { localStorage.setItem(key, JSON.stringify(data.data)); return true; }
+    return false;
+  }
+  /** texto curto da situação (tela de Opções) */
+  statusText() {
+    return { online: '☁ Online: seu reino é salvo na nuvem', demo: '🧪 Demonstração: servidor ainda desligado (nada sai deste computador)',
+      offline: '💾 Offline: o reino fica salvo só neste navegador', none: 'Sem conta' }[this.mode];
+  }
+}

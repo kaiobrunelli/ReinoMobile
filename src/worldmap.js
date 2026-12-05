@@ -1,0 +1,1135 @@
+// Cena do MUNDO: mapa externo com o castelo do jogador e acampamentos inimigos.
+// As tropas marcham pelo mapa (A*) e o combate é automático. Saque entregue ao voltar.
+import { TILE, areaFlag, badgeOf, AREA_CRYSTAL, campDef, campName, campTint, CAMP_RESPAWN, AREA, TOWER, CRYSTAL, HERO, HERO_SKILLS, HEROES, DUNGEON, ARROW_TOWER, COLORS, UNITS, MILITARY, PLAYER, RES_COLOR, GEM_DROP, afterDefense, RAID } from './config.js';
+import { A } from './assets.js';
+import { genWorld, HOME, WORLD_SITES, hash } from './tilemap.js';
+const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+import { Pathfinder } from './pathfinding.js';
+import { Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Unit, Effect, FloatText, Arrow, dist } from './entities.js';
+import { Animator } from './anim.js';
+
+import { pill } from './render.js';
+
+// aceleração das marchas longas: +max quando faltam 'far' px ou mais; nada a menos de 'near' px; muda 'rate' por segundo
+const MARCH_BOOST = { max: .5, near: 500, far: 1800, rate: .2 };
+const RANGE_LEASH = 520;   // guardas não perseguem além disso do posto
+const STRAT_ZOOM = .3;     // abaixo deste zoom o mundo vira o mapa político dos territórios
+
+export class WorldScene {
+  constructor(state, hooks) {
+    this.state = state; this.hooks = hooks;
+    this.map = genWorld();
+    this.width = this.map.W * TILE; this.height = this.map.H * TILE;
+    this.pf = new Pathfinder(this.map);
+    // terreno em pedaços (o mundo passou do limite de textura da GPU numa imagem só) + miniatura 1/8 para a vista estratégica
+    this.groundChunks = this.map.renderChunks('tiles', 'tiles2');
+    this.overview = document.createElement('canvas');
+    this.overview.width = Math.ceil(this.width / 8); this.overview.height = Math.ceil(this.height / 8);
+    { const og = this.overview.getContext('2d'); og.imageSmoothingEnabled = true; for (const k of this.groundChunks) og.drawImage(k.c, k.x / 8, k.y / 8, k.c.width / 8, k.c.height / 8); }
+    this.entities = []; this.units = []; this.water = [];
+    this.marches = []; this.selected = null; this.alwaysBars = true;
+
+    const m = this.map, L = m.layout;
+    // castelo do jogador + casinhas
+    this.home = this.add(new Building({ x: HOME.x, y: HOME.y, fw: 5, fh: 2, baseY: 246, team: PLAYER, img: A.buildings[PLAYER].Castle }));
+    for (const [img, x, y] of [['House1', HOME.x - 1, HOME.y - 1], ['House2', HOME.x + 5, HOME.y - 1], ['House3', HOME.x + 5, HOME.y + 2]]) {
+      this.add(new Building({ x, y, fw: 2, fh: 1, baseY: 170, team: PLAYER, img: A.buildings[PLAYER][img] }));
+      m.rect(x, y, x + 1, y, (xx, yy, i) => { m.block[i] = 1; });
+    }
+    m.rect(HOME.x, HOME.y, HOME.x + 4, HOME.y + 1, (x, y, i) => { m.block[i] = 1; });
+
+    for (const t of L.trees) this.add(new Tree(t));
+    for (const g of L.gold) this.add(new GoldRock((g.x + .5) * TILE, g.y * TILE + 52, g.kind));
+    for (const b of L.bushes) this.add(new Prop(A.env['bush' + b.kind], (b.x + .5) * TILE + b.ox, (b.y + .5) * TILE + 20 + b.oy, { offset: Math.random() * 2, sortBias: -8 }));
+    for (const r of L.rocks) this.add(new Prop(A.env['rock' + r.kind], (r.x + .5) * TILE + r.ox, (r.y + .5) * TILE + 14 + r.oy, { sortBias: -20 }));
+    for (const s of L.sheep) this.add(new Sheep((s.x + .5) * TILE, (s.y + .5) * TILE + 10));
+    this.water = L.wrocks.map(r => new Prop(A.env['wrock' + r.kind], (r.x + .5) * TILE, (r.y + .5) * TILE + 8, { offset: Math.random() * 2 }));
+
+    // territórios: torres de controle (fixas) e inimigos que aparecem em lugares aleatórios de cada área
+    const Wd = m.world;
+    this.areas = Wd.areas;
+    this.raids = [];
+    this.camps = [];
+    Wd.towers.forEach((t, i) => {   // torres primeiro: camps[i] é a torre i
+      const a = this.areas[t.area], def = campDef(a.level, 'tower');
+      m.rect(t.x, t.y, t.x + def.fw - 1, t.y + def.fh - 1, (xx, yy, k) => { m.block[k] = 1; });
+      this.camps.push({ slot: 'T' + i, kind: 'tower', x: t.x, y: t.y, spot: -1, level: a.level, def, color: def.color, building: null, guards: [], deadUntil: 0, cool: 0, region: a.id });
+    });
+    for (const a of this.areas) for (const kind of ['camp', 'monster']) {
+      const def = campDef(a.level, kind);
+      this.camps.push({ slot: (kind === 'camp' ? 'C' : 'D') + a.id, kind, x: 0, y: 0, spot: -1, level: a.level, def, color: def.color, building: null, guards: [], deadUntil: 0, cool: 0, region: a.id });
+    }
+    for (const c of this.camps) {
+      const saved = state.camps[c.slot];
+      if (c.kind === 'tower' && state.towers[c.slot]) this.syncTower(c);
+      else if (saved?.deadUntil > state.now) c.deadUntil = saved.deadUntil;
+      else this.spawnCamp(c);
+    }
+    // guarnições salvas: já aparecem nas torres (torre perdida ou de outro mapa: as tropas voltam para a vila)
+    for (const [slot, g] of Object.entries(state.garrison)) {
+      const c = this.camps.find(k => k.slot === slot);
+      if (!c || !state.towers[slot]) { for (const [t, n] of Object.entries(g)) state.army[t] = (state.army[t] ?? 0) + n; delete state.garrison[slot]; continue; }
+      for (const [t, n] of Object.entries(g)) for (let k = 0; k < n; k++) { const u = this.spawnGuard(c, t, null); u.x = u.post.x; u.y = u.post.y; }
+    }
+    this.syncAreas(true);
+    // nuvens por área: 1 = coberta, 0 = revelada (anima ao abrir)
+    this.fog = this.areas.map(a => this.areaVisible(a) ? 0 : 1);
+    this.openN = this.areas.filter(a => this.areaVisible(a)).length;
+    this.fogMask = document.createElement('canvas'); this.fogMask.width = m.W; this.fogMask.height = m.H;
+    // cristais arcanos espalhados pelos campos (um por área)
+    this.crystals = Wd.crystals.map((c, i) => {
+      m.block[m.idx(c.x, c.y)] = 1;
+      return this.add(new CrystalNode(this, i, (c.x + .5) * TILE, (c.y + .5) * TILE + 18));
+    });
+    // Santuário das Mil Luas e Masmorra Abissal (construções do mundo)
+    this.sites = WORLD_SITES.map(w => {
+      m.rect(w.x, w.y, w.x + w.fw - 1, w.y + w.fh - 1, (xx, yy, i) => { m.block[i] = 1; });
+      const img = w.id === 'sanctuary' ? A.buildings.purple.Monastery : A.fx.dungeon;
+      const baseY = w.id === 'sanctuary' ? 306 : Math.round(img.height * .92);
+      const b = this.add(new Building({ x: w.x, y: w.y, fw: w.fw, fh: w.fh, baseY, team: PLAYER, img }));
+      return { ...w, b, region: this.areaAt(b.x, b.y - 10).id };
+    });
+    this.sel = new Set();   // tropas selecionadas (controle RTS)
+    this.marker = null;     // marcador da última ordem
+  }
+
+  /* ---------- territórios ---------- */
+  areaAt(wx, wy) { const t = this.toTile(wx, wy); return this.map.in(t.x, t.y) ? this.areas[this.map.area[this.map.idx(t.x, t.y)]] : null; }
+  /** a posição está debaixo das nuvens? */
+  fogged(wx, wy) { const a = this.areaAt(wx, wy); return !a || this.fog[a.id] > .5; }
+  areaOwned(a) { return a.towers.filter(i => this.state.towers['T' + i]).length; }
+  areaNeed(a) { return AREA.need(a.towers.length); }
+  areaControlled(a) { return a.towers.length > 0 && this.areaOwned(a) >= this.areaNeed(a); }
+  /** renda de um pagamento da área (Veio de Ouro aumenta) */
+  areaPay(a) { const k = 1 + this.state.bonus().mineGold; return Object.fromEntries(Object.entries(AREA.pay(a.level, a.kind)).map(([r, v]) => [r, Math.round(v * k)])); }
+  /** conhecida: a do castelo e as que têm torre sua · visível: conhecidas e vizinhas delas */
+  areaKnown(a) { return a.home || this.areaOwned(a) > 0; }
+  areaVisible(a) { return this.areaKnown(a) || a.near.some(i => this.areaKnown(this.areas[i])); }
+  /** atualiza quem domina cada área: começa ou para a renda (state.areaCtl) */
+  syncAreas(first = false) {
+    const st = this.state;
+    for (const a of this.areas) {
+      const on = this.areaControlled(a), had = !!st.areaCtl[a.id];
+      if (on && !had) {
+        st.areaCtl[a.id] = { next: st.now + AREA.cycle, pay: this.areaPay(a), name: a.name, gem: AREA_CRYSTAL[a.name] };
+        if (!first) this.hooks.notice(`🏳 ${a.name} é sua! Renda a cada ${Math.round(AREA.cycle / 60)} min`, 'gold', 6000);
+      } else if (!on && had) {
+        delete st.areaCtl[a.id];
+        if (!first) this.hooks.notice(`${a.name} não é mais sua: recupere as torres para voltar a receber`, 'red', 6000);
+      } else if (on) { st.areaCtl[a.id].pay = this.areaPay(a); st.areaCtl[a.id].gem = AREA_CRYSTAL[a.name]; }
+    }
+  }
+
+  add(e) { this.entities.push(e); if (e instanceof Unit) this.units.push(e); return e; }
+  toTile(x, y) { return { x: Math.floor(x / TILE), y: Math.floor(y / TILE) }; }
+  walkableAt(x, y) { const t = this.toTile(x, y); return this.map.walkable(t.x, t.y); }
+  landAt(x, y) { const t = this.toTile(x, y); return this.map.isLand(t.x, t.y); }
+  effect(key, x, y, opts) { const s = A.fx[key]; if (s) this.add(new Effect(s, x, y, opts)); }
+  float(text, x, y, color, size) { this.add(new FloatText(text, x, y, color, size)); }
+  get homeFront() { return { x: this.home.x, y: this.home.y + 50 }; }
+
+  /* ---------- acampamentos, covis e torres inimigas ---------- */
+  /** acampamento/covil: escolhe um lugar livre da área, ao acaso (por isso eles "andam" pelo território) */
+  pickSpot(c) {
+    const a = this.areas[c.region], used = new Set(this.camps.filter(o => o !== c && o.building && o.spot >= 0).map(o => o.spot));
+    const opts = a.spots.filter(s => !used.has(s));
+    if (!opts.length) return false;
+    const s = opts.length > 1 ? opts.filter(o => o !== c.spot) : opts;   // de preferência, um lugar diferente do anterior
+    c.spot = s[Math.floor(Math.random() * s.length)];
+    const p = this.map.world.campSpots[c.spot]; c.x = p.x; c.y = p.y;
+    return true;
+  }
+  spawnCamp(c) {
+    const d = c.def, m = this.map;
+    if (c.kind !== 'tower') {
+      if (!this.pickSpot(c)) { c.deadUntil = this.state.now + 10; return; }
+      m.rect(c.x, c.y, c.x + d.fw - 1, c.y + d.fh - 1, (xx, yy, i) => { m.block[i] = 1; });
+    }
+    const img = d.monster ? A.monsters[d.img] : A.buildings[c.color][d.img];
+    c.building = this.add(new Castle({ x: c.x, y: c.y, fw: d.fw, fh: d.fh, baseY: d.baseY, team: c.color, img }, d.hp, d.radius));
+    c.building.camp = c;
+    c.guards = [];
+    const f = c.building.front;
+    let i = 0;
+    for (const [type, n] of Object.entries(d.guards)) for (let k = 0; k < n; k++, i++) {
+      const a = Math.PI * (.15 + .7 * ((i * .618) % 1)), r = 70 + (i % 3) * 34 + (type === 'archer' || type === 'monk' || type === 'shaman' ? -30 : 20);
+      const post = { x: f.x + Math.cos(a) * r * (i % 2 ? 1 : -1) * 1.3, y: f.y + Math.sin(a) * r * .55 + 10 };
+      if (!this.walkableAt(post.x, post.y)) { post.x = f.x + (Math.random() - .5) * 60; post.y = f.y + 10; }
+      const u = this.add(new Unit(c.color, type, post.x, post.y, d.ulv));
+      u.side = 'enemy'; u.camp = c; u.post = post; u.guardPose = type !== 'archer' && !UNITS[type].monster && Math.random() < .5;
+      u.flip = post.x > f.x ? false : true;
+      c.guards.push(u);
+    }
+    c.deadUntil = 0;
+    delete this.state.camps[c.slot];
+    if (this.ready) this.effect('dust2', c.building.x, c.building.y - 20, { scale: 2 });
+  }
+  /** recompensas de vitória: saque (entregue na volta), gemas na hora e XP do herói */
+  winRewards(c, march, b) {
+    if (march?.hero) {   // XP do herói (covil de monstros vale mais)
+      const xp = Math.round(HERO.xpCamp(c.level) * (c.def.monster ? 1.5 : 1));
+      this.state.addHeroXp(xp, this.state.heroById(march.hero.heroId));
+      this.float(`+${xp} XP do herói`, b.x, b.y - 300, '#ffe27a', 26);
+    }
+    if (!march) return;
+    const B = this.state.bonus();
+    const mh = march.hero && this.state.heroById(march.hero.heroId);
+    const luck = (mh && this.state.hasTrait(mh, 'lucky') ? .15 : 0) + (mh ? this.state.gearEff(mh).loot ?? 0 : 0);   // traço Sortudo + Cristal Feérico
+    march.loot = Object.fromEntries(Object.entries(c.def.loot).map(([k, v]) => [k, Math.round(v * (1 + B.loot + luck))]));
+    const gems = (GEM_DROP[c.level] ?? 1) + (Math.random() < B.gemChance ? 1 : 0);   // Lua das Gemas: chance de +1
+    this.state.gems += gems;
+    this.float(`+${gems} gema${gems > 1 ? 's' : ''}`, b.x, b.y - 250, '#d9a8ff', 30);
+    this.hooks.gems?.(gems);
+    march.phase = 'return';
+    for (const u of march.units) u.target = null;
+  }
+  destroyCamp(c, march) {
+    if (c.kind === 'tower') return this.captureTower(c, march);
+    const b = c.building, m = this.map;
+    for (let i = 0; i < 6; i++) setTimeout(() => this.effect(i % 2 ? 'explosion1' : 'explosion2', b.x + (Math.random() - .5) * b.radius * 1.6, b.y - Math.random() * 120, { scale: 1.1, sortBias: 200 }), i * 200);
+    setTimeout(() => { b.alive = false; }, 700);
+    for (const g of c.guards) if (g.alive) { g.alive = false; this.effect('dust2', g.x, g.y - 20, { scale: 1.5 }); }
+    m.rect(c.x, c.y, c.x + c.def.fw - 1, c.y + c.def.fh - 1, (xx, yy, i) => { m.block[i] = 0; });
+    c.building = null; c.guards = [];
+    c.deadUntil = this.state.now + CAMP_RESPAWN * (.8 + Math.random() * .6);   // volta em outro lugar da área
+    this.state.camps[c.slot] = { deadUntil: c.deadUntil };
+    this.state.stats.victories++;
+    this.hooks.battleEnd?.();
+    this.winRewards(c, march, b);
+    if (march) this.float('VITÓRIA!', b.x, b.y - 200, '#ffe27a', 34);
+    const g = GEM_DROP[c.level] ?? 1;
+    this.hooks.notice(`${campName(c)} destruído! +${g} gema${g > 1 ? 's' : ''} · tropas voltando com o saque. Ele reaparece em outro lugar de ${this.areas[c.region].name}`, 'gold', 3200);
+  }
+  /** torre inimiga derrotada: vira sua (azul) e conta para o controle da área */
+  captureTower(c, march) {
+    const b = c.building, st = this.state, a = this.areas[c.region];
+    for (let i = 0; i < 4; i++) setTimeout(() => this.effect(i % 2 ? 'explosion1' : 'explosion2', b.x + (Math.random() - .5) * 80, b.y - Math.random() * 120, { scale: 1, sortBias: 200 }), i * 150);
+    setTimeout(() => { b.alive = false; }, 450);
+    for (const g of c.guards) if (g.alive) { g.alive = false; this.effect('dust2', g.x, g.y - 20, { scale: 1.5 }); }
+    c.building = null; c.guards = [];
+    st.towers[c.slot] = true; delete st.camps[c.slot];
+    st.nextRaid = Math.max(st.nextRaid ?? 0, st.now + RAID.first);   // os vizinhos reagem
+    setTimeout(() => { this.syncTower(c); this.float('Torre capturada!', b.x, b.y - 140, '#8fd0ff', 30); }, 480);
+    st.stats.victories++;
+    this.hooks.battleEnd?.();
+    this.winRewards(c, march, b);
+    this.syncAreas();
+    const own = this.areaOwned(a), need = this.areaNeed(a);
+    if (!this.areaControlled(a)) this.hooks.notice(`Torre capturada! ${a.name}: ${own}/${a.towers.length} torres — domine ${need} para receber a renda`, 'gold', 5000);
+  }
+  /** sua torre: prédio azul com vida (pode ser atacada por contra-ataques) */
+  syncTower(c) {
+    if (c.tower?.alive) return;
+    const hp = TOWER.ownHp(c.level) * (1 + this.state.bonus().mineHp);
+    c.tower = this.add(new Castle({ x: c.x, y: c.y, fw: c.def.fw, fh: c.def.fh, baseY: 226, team: PLAYER, img: A.buildings[PLAYER].Tower }, hp, 60));
+    c.tower.towerOf = c;
+    if (this.ready) for (let i = 0; i < 4; i++) this.effect('dust2', c.tower.x + (Math.random() - .5) * 90, c.tower.y - 20, { scale: 1.4 });
+  }
+  isOwnedTower(c) { return c.kind === 'tower' && !!this.state.towers[c.slot]; }
+  /* ---------- guarnição das torres ---------- */
+  /** posto de vigia da i-ésima tropa (em fileiras na frente da torre) */
+  guardPost(c, i) {
+    const p = this.campCenter(c), x = p.x - 110 + (i % 5) * 52, y = p.y + 30 + Math.floor(i / 5) * 40;
+    return this.walkableAt(x, y) ? { x, y } : { x: p.x + (Math.random() - .5) * 60, y: p.y + 30 };
+  }
+  guardsOf(c) { return this.units.filter(u => u.alive && u.station === c); }
+  spawnGuard(c, type, from) {
+    const B = this.state.bonus(), f = from ?? this.homeFront;
+    const i = this.guardsOf(c).length;
+    const u = this.add(new Unit(PLAYER, type, f.x + (Math.random() - .5) * 60, f.y + Math.random() * 30, this.state.unitLevel[type], B));
+    u.side = 'player'; u.station = c; u.stats.def += B.garDef;
+    u.post = this.guardPost(c, i);
+    u.guardPose = Math.random() < .5;
+    return u;
+  }
+  /** veste a unidade "hero" com a arte, os atributos, as habilidades e os traços do herói h */
+  dressHero(u, h, B) {
+    const D = HEROES[h.def], L = D.look;
+    u.heroId = h.id; u.stats = this.state.heroStats(h, B); u.hp = u.maxHp = u.stats.hp;
+    u.sheets = A.units[L.color]?.[L.type] ?? A.units[PLAYER][L.type] ?? u.sheets; u.scale = L.scale;
+    u.anim.play(u.sheets.idle, { restart: true });
+    u.bloodthirst = this.state.hasTrait(h, 'bloodthirst'); u.cautious = this.state.hasTrait(h, 'cautious');
+  }
+  /** manda tropas da vila para vigiar a torre (saem do exército: não ocupam vaga) */
+  sendGarrison(c, counts) {
+    const st = this.state, total = Object.values(counts).reduce((s, n) => s + n, 0);
+    if (!this.isOwnedTower(c)) return 'Capture a torre primeiro';
+    if (!total) return 'Escolha pelo menos uma tropa';
+    if (counts.hero) return 'Heróis não ficam de guarda nas torres';
+    if (st.garrisonOf(c.slot) + total > RAID.garrisonMax) return `A torre comporta no máximo ${RAID.garrisonMax} tropas`;
+    for (const [t, n] of Object.entries(counts)) if (n > st.army[t]) return 'Tropas insuficientes';
+    const g = st.garrison[c.slot] ??= {};
+    for (const [t, n] of Object.entries(counts)) for (let k = 0; k < n; k++) {
+      st.army[t]--; g[t] = (g[t] ?? 0) + 1;
+      const u = this.spawnGuard(c, t);
+      this.effect('dust1', u.x, u.y - 10, { scale: 1.2 });
+    }
+    return '';
+  }
+  /** a guarnição volta para a vila (precisa de vaga no exército, a não ser que a torre tenha caído) */
+  recallGarrison(c, force = false) {
+    const st = this.state, g = st.garrison[c.slot];
+    if (!g || !st.garrisonOf(c.slot)) return 'Nenhuma tropa vigiando esta torre';
+    if (!force && this.raidOn(c)) return 'A torre está sob ataque: a guarnição não pode sair agora';
+    const house = Object.entries(g).reduce((s, [t, n]) => s + n * UNITS[t].house, 0);
+    if (!force && st.armyUsed() + house > st.capacity()) return 'Sem vaga no exército: construa ou melhore Casas';
+    for (const u of this.guardsOf(c)) { u.station = null; u.homeward = true; u.target = null; }
+    for (const [t, n] of Object.entries(g)) st.away[t] = (st.away[t] ?? 0) + n;
+    delete st.garrison[c.slot];
+    return '';
+  }
+
+  /* ---------- contra-ataques às suas torres ---------- */
+  raidOn(c) { return this.raids.find(r => r.c === c); }
+  updateRaids(dt) {
+    const st = this.state;
+    const mine = this.camps.filter(c => this.isOwnedTower(c) && c.tower);
+    if (mine.length && st.nextRaid !== null && st.now >= st.nextRaid && !this.raids.length) {
+      const [a, b] = RAID.every;
+      st.nextRaid = st.now + a + Math.random() * (b - a);
+      this.startRaid(mine[Math.floor(Math.random() * mine.length)]);
+    }
+    for (const r of this.raids) {
+      r.units = r.units.filter(u => u.alive);
+      const h = r.c.tower;
+      if (!h || !h.alive) { r.done = true; continue; }
+      if (!r.units.length) {          // todos os atacantes caíram: vitória da guarnição
+        r.done = true;
+        const gems = RAID.gems(r.c.level);
+        st.gems += gems; this.hooks.gems?.(gems);
+        this.float(`Ataque repelido! +${gems} gema${gems > 1 ? 's' : ''}`, h.x, h.y - 200, '#d9a8ff', 28);
+        this.hooks.battleEnd?.();
+        this.hooks.notice(`Ataque à torre repelido! +${gems} gema${gems > 1 ? 's' : ''}`, 'gold', 4000);
+      }
+    }
+    this.raids = this.raids.filter(r => !r.done);
+    // torre e guarnição se recuperam quando não há ataque
+    for (const c of mine) if (!this.raidOn(c)) {
+      c.tower.hp = Math.min(c.tower.maxHp, c.tower.hp + 15 * dt);
+      for (const u of this.guardsOf(c)) u.hp = Math.min(u.maxHp, u.hp + 10 * dt);
+    }
+  }
+  /** um acampamento vizinho manda tropas contra a sua torre */
+  startRaid(c) {
+    const p = this.campCenter(c);
+    const from = this.camps.filter(o => o.building && o.kind === 'camp').sort((a, b) =>
+      (this.fogged(a.building.x, a.building.y) - this.fogged(b.building.x, b.building.y)) || (dist(a.building, p) - dist(b.building, p)))[0];
+    let f = from?.building.front;
+    if (!f) for (let k = 0; k < 20 && !f; k++) { const a = Math.random() * 6.28, q = { x: p.x + Math.cos(a) * 900, y: p.y + Math.sin(a) * 600 }; if (this.walkableAt(q.x, q.y)) f = q; }
+    if (!f) return;
+    const color = from?.color ?? 'red', lv = RAID.ulv(c.level), r = { c, units: [], from }, h = c.tower;
+    let i = 0;
+    for (const [type, n] of Object.entries(RAID.army(c.level))) for (let k = 0; k < n; k++, i++) {
+      const u = this.add(new Unit(color, type, f.x + (Math.random() - .5) * 80, f.y + Math.random() * 40, lv));
+      u.side = 'enemy'; u.raid = r; u.think = i * .1;
+      u.post = { x: h.front.x + (Math.random() - .5) * 120, y: h.front.y + 20 + Math.random() * 40 };
+      r.units.push(u);
+      this.effect('dust1', u.x, u.y - 10, { scale: 1.2 });
+    }
+    this.raids.push(r);
+    const g = this.state.garrisonOf(c.slot), a = this.areas[c.region];
+    this.hooks.notice(`⚠ Inimigos atacando sua torre em ${a.name}! ${g ? `${g} tropa${g > 1 ? 's' : ''} de guarda` : 'Sem guarnição: mande tropas para defender'}`, 'red', 6000);
+  }
+  /** sua torre caiu: os inimigos reocupam depois de um tempo e a área pode deixar de ser sua */
+  loseTower(c) {
+    const st = this.state, h = c.tower, a = this.areas[c.region];
+    delete st.towers[c.slot];
+    for (let i = 0; i < 5; i++) this.effect(i % 2 ? 'explosion1' : 'explosion2', h.x + (Math.random() - .5) * 100, h.y - Math.random() * 90, { scale: .9, sortBias: 200 });
+    h.alive = false; c.tower = null;
+    this.recallGarrison(c, true);   // quem sobrou da guarnição volta para a vila
+    const r = this.raidOn(c);
+    if (r) for (const u of r.units) if (u.alive) { u.alive = false; this.effect('dust2', u.x, u.y - 20, { scale: 1.4 }); }
+    c.deadUntil = st.now + TOWER.rearm;
+    st.camps[c.slot] = { deadUntil: c.deadUntil };
+    this.hooks.battleEnd?.();
+    this.hooks.notice(`Sua torre em ${a.name} caiu! Os inimigos reocupam em ${Math.round(TOWER.rearm / 60)} min`, 'red', 6000);
+    this.syncAreas();
+  }
+
+  campInfo(c) {
+    const alive = {};
+    for (const g of c.guards) if (g.alive) alive[g.type] = (alive[g.type] ?? 0) + 1;
+    return {
+      level: c.level, colorName: COLORS[c.color].name, name: campName(c), guards: c.building ? alive : {}, loot: c.def.loot,
+      dead: !c.building, respawn: Math.max(0, Math.ceil(c.deadUntil - this.state.now)),
+      hp: c.building ? c.building.hp / c.building.maxHp : 0, ulv: c.def.ulv,
+      attacking: this.marches.some(m => m.camp === c && m.phase === 'go'),
+      power: Object.entries(c.def.guards).reduce((s, [t, n]) => s + n * UNITS[t].hp * (c.def.ulv > 1 ? 1.4 : 1), 0),
+    };
+  }
+
+  /* ---------- marchas ---------- */
+  startMarch(camp, counts, heroId = this.state.hero.id) {
+    const H = counts.hero ? this.state.heroById(heroId) : null;
+    if (counts.hero && !this.state.heroReady(H)) return H && this.state.heroWounded(H) ? 'Este herói está ferido: espere ele se recuperar' : 'Este herói não está na vila';
+    const total = Object.values(counts).reduce((s, n) => s + n, 0);
+    if (!total) return 'Escolha pelo menos uma tropa';
+    if (!camp.building) return 'Acampamento em ruínas';
+    for (const [t, n] of Object.entries(counts)) if (t !== 'hero' && n > this.state.army[t]) return 'Tropas insuficientes';
+    const cap = this.state.marchCap(counts, H);
+    if (this.state.marchTroops(counts) > cap) return counts.hero ? `Liderança do herói: no máximo ${cap} tropas` : `Sem herói, um capitão leva no máximo ${cap} tropas`;
+    const march = { id: Date.now() + Math.random(), camp, units: [], phase: 'go', loot: null, start: this.state.now };
+    const f = this.homeFront, bonus = this.state.marchBonus(counts, H);
+    let i = 0;
+    for (const t of MILITARY) for (let k = 0; k < (counts[t] ?? 0); k++, i++) {
+      if (t !== 'hero') { this.state.army[t]--; this.state.away[t] = (this.state.away[t] ?? 0) + 1; }
+      const u = this.add(new Unit(PLAYER, t, f.x + (Math.random() - .5) * 80, f.y + Math.random() * 30, this.state.unitLevel[t], bonus));
+      u.side = 'player'; u.march = march; u.slotI = i; u.think = i * .08;
+      if (t === 'hero') { this.dressHero(u, H, bonus); u.commander = true; march.hero = u; H.where = 'march'; this.state.syncHeroes(); }
+      march.units.push(u);
+      this.effect('dust1', u.x, u.y - 10, { scale: 1.2 });
+    }
+    this.marches.push(march);
+    return '';
+  }
+  recall(march) {
+    if (march.phase === 'return') return;
+    march.phase = 'return';
+    for (const u of march.units) u.target = null;
+    this.hooks.battleEnd?.();
+  }
+  /** alguma tropa está andando (indo para a batalha ou voltando)? — som da marcha */
+  get marching() { return this.marches.some(m => m.units.some(u => u.alive && u.moving)); }
+  marchCenter(m) {
+    const us = m.units.filter(u => u.alive);
+    if (!us.length) return null;
+    return { x: us.reduce((s, u) => s + u.x, 0) / us.length, y: us.reduce((s, u) => s + u.y, 0) / us.length };
+  }
+
+  /* ---------- interface que as unidades usam ---------- */
+  isEnemy(a, b) { return (a.side === 'player') !== (b.side === 'player'); }
+  nearestEnemy(u, range) {
+    if (u.commander && !u.rts) range = Math.min(range, 300);   // o herói deixa a linha de frente entrar primeiro
+    if (u.side === 'player' && (u.march?.phase === 'return' || u.homeward)) return null;
+    if (u.side === 'enemy' && dist(u, u.post) > RANGE_LEASH) return null;
+    let best = null, bd = range;
+    for (const o of (u.side === 'player' ? this.foeList : this.allyList) ?? this.units) {
+      if (!o.alive || !this.isEnemy(u, o)) continue;
+      // cada marcha só briga com o acampamento que foi atacar (quem passa ao lado não é incomodado)
+      // guarnição só briga com quem ataca a sua mina; atacantes da mina só com a guarnição dela
+      if (u.side === 'player') { if (u.station ? o.raid?.c !== u.station || dist(o, u.post) > RANGE_LEASH : !u.rts && (!u.march || o.camp !== u.march.camp)) continue; }
+      else if (u.raid ? o.station !== u.raid.c : o.rts ? dist(o, u.post) > RANGE_LEASH : (o.march?.camp !== u.camp || o.march?.phase !== 'go' || dist(o, u.post) > RANGE_LEASH)) continue;
+      const d = dist(o, u);
+      if (d < bd) { bd = d; best = o; }
+    }
+    return best;
+  }
+  mostInjuredAlly(u, range) {
+    let best = null, bw = 0;
+    for (const o of this.units) {
+      if (!o.alive || o === u || this.isEnemy(u, o)) continue;
+      const miss = o.maxHp - o.hp; if (miss < 8) continue;
+      const d = dist(o, u); if (d > range) continue;
+      const w = miss / o.maxHp - d / range * .2;
+      if (w > bw) { bw = w; best = o; }
+    }
+    return best;
+  }
+  siegeTarget(u) {
+    if (u.raid) { const h = u.raid.c.tower; return h && h.alive && dist(u, h.front) < 420 ? h : null; }
+    if (u.side !== 'player' || u.march?.phase !== 'go' || u.hold || u.order) return null;
+    const b = u.march.camp.building;
+    return b && b.alive && dist(u, b.front) < 420 ? b : null;
+  }
+  rallyPoint(u) {
+    if (u.march?.phase === 'return') { u.hold = null; u.order = null; }
+    if (u.hold && u.side === 'player' && !u.station && !u.homeward) return u.hold;
+    const k = (u.slotI ?? u.id) * 2.399, r = 36 + Math.sqrt(u.slotI ?? 1) * 30;
+    if (u.side === 'enemy' || u.station) return u.post;
+    if (u.homeward) { const f = this.homeFront; return { x: f.x + Math.cos(k) * 30, y: f.y + 10 + Math.sin(k) * 20 }; }
+    if (u.march.phase === 'go') {
+      const b = u.march.camp.building;
+      if (!b) return this.homeFront;
+      const f = b.front;
+      return { x: f.x + Math.cos(k) * r * 1.3, y: f.y + 50 + Math.abs(Math.sin(k)) * r * .6 };
+    }
+    const f = this.homeFront;
+    return { x: f.x + Math.cos(k) * 30, y: f.y + 10 + Math.sin(k) * 20 };
+  }
+  damage(target, n, src, kind) {
+    const now = this.state.now;
+    if (src?.duel?.target === target && src.duel.until > now) n *= 1 + HERO_SKILLS.duel.bonus * src.duel.power;   // Desafio: mais dano no campeão
+    if (src?.type === 'hero' && target instanceof Castle) n *= .5;           // herói não derruba prédio sozinho
+    if (src?.warcryUntil > now) n *= 1 + HERO_SKILLS.warcry.buff;           // Grito de Guerra
+    if (src?.bloodthirst && src.hp / src.maxHp < .4) n *= 1.25;              // traço Sanguinário
+    if (src?.cautious) n *= .92;                                              // traço Cauteloso
+    if (target?.cautious) n *= .88;
+    // Golpe Crítico (árvore): chance de dano dobrado
+    const crit = src?.stats?.crit && Math.random() < src.stats.crit;
+    n = Math.round(n * (crit ? 2 : 1));
+    if (target.alive) this.hooks.hit?.();   // som de batalha
+    if (target.towerOf) {                   // sua torre atacada
+      if (!target.alive) return;
+      target.damage(n);
+      this.float(`-${n}`, target.x + (Math.random() - .5) * 40, target.y - 160, '#ff8a7a', 18);
+      if (target.hp <= 0) this.loseTower(target.towerOf);
+      return;
+    }
+    if (target instanceof Castle) {
+      if (!target.alive || !target.camp?.building) return;
+      target.damage(n);
+      if (Math.random() < .35) this.effect('dust1', target.x + (Math.random() - .5) * target.radius * 1.4, target.y - Math.random() * 100);
+      this.float(`-${n}`, target.x + (Math.random() - .5) * 60, target.y - target.baseY + 40, '#ffb38a', 18);
+      if (target.hp <= 0) this.destroyCamp(target.camp, src?.march);
+      return;
+    }
+    if (!target.alive) return;
+    if (target.stats.dodge && Math.random() < target.stats.dodge) { this.float('esquivou', target.x, target.y - 100, '#cfe8ff', 18); return; }
+    // defesa bloqueia parte de cada golpe; a Muralha de Escudos reduz flechas
+    if (kind === 'arrow' && target.stats.arrowRes) n = Math.round(n * (1 - target.stats.arrowRes));
+    n = Math.round(afterDefense(n, target.stats.def));
+    if (target.duel?.until > now) {   // Desafio: o herói apanha menos (e com o Coração Abissal devolve parte)
+      n = Math.round(n * (1 - HERO_SKILLS.duel.guard));
+      if (target.duel.thorns && src instanceof Unit && src.alive) { const back = Math.max(1, Math.round(n * .3)); src.hp -= back; this.float(`-${back}`, src.x, src.y - 90, '#ff7aa0', 18); if (src.hp <= 0) this.kill(src); }
+    }
+    if (target.guardUntil > now && target.hp - n < 1) n = Math.max(0, Math.ceil(target.hp - 1));   // Estandarte: ninguém cai
+    target.hp -= n; target.flash = .12;
+    this.float(crit ? `-${n}!` : `-${n}`, target.x + (Math.random() - .5) * 20, target.y - 100, crit ? '#ff9f3a' : target.side === 'player' ? '#ff8a7a' : '#ffe27a', crit ? 28 : 22);
+    // Sede de Sangue: quem bateu se cura · Espinhos: golpe corpo a corpo volta em parte para quem bateu
+    if (src instanceof Unit && src.alive && src.stats.lifesteal) src.hp = Math.min(src.maxHp, src.hp + n * src.stats.lifesteal);
+    if (!kind && target.stats.thorns && src instanceof Unit && src.alive && src.side !== target.side) {
+      const back = Math.max(1, Math.round(n * target.stats.thorns));
+      src.hp -= back; this.float(`-${back}`, src.x, src.y - 90, '#c9a0ff', 16);
+      if (src.hp <= 0) this.kill(src);
+    }
+    if (!target.target && src instanceof Unit && src.alive && !(target.side === 'player' && target.march?.phase === 'return')) target.target = src;
+    // herói: XP por inimigo derrotado na marcha dele · fúria enche batendo e apanhando
+    if (target.hp <= 0 && target.side === 'enemy' && src?.march?.hero) this.state.addHeroXp(HERO.xpKill(target.level ?? 1), this.state.heroById(src.march.hero.heroId));
+    if (target.hp <= 0) this.kill(target);
+  }
+  /* ---------- habilidades do herói: ele lê a batalha e escolhe qual usar ----------
+     Prioridade: salvar quem está morrendo (Estandarte) > segurar o campeão inimigo (Desafio) > caçar quem ataca de longe (Carga) */
+  heroBrain(u, dt) {
+    const st = this.state, S = HERO_SKILLS, h = st.heroById(u.heroId); if (!h) return;
+    const P = st.heroSkillPower(h), G = st.gearEff(h), cdr = 1 + (u.stats.cdr ?? 0);
+    u.cds ??= { rally: 2, charge: 3, duel: 4, volley: 2, warcry: 5 };
+    for (const k in u.cds) u.cds[k] -= dt * cdr;
+    if (u.dash) { this.runDash(u, dt); return; }
+    if ((u.brainT = (u.brainT ?? 0) - dt) > 0) return;
+    u.brainT = .4;
+    if (u.march?.phase !== 'go') return;
+    const foes = this.units.filter(o => o.alive && o.side === 'enemy' && o.camp === u.march.camp && dist(o, u) < 700);   // só o alvo da marcha
+    if (!foes.length) return;
+    const allies = this.units.filter(o => o.alive && o.side === 'player' && o !== u && !o.station);
+    if (st.heroSkillOn('rally', h) && u.cds.rally <= 0) {
+      // finca o estandarte no meio dos feridos (ou em si mesmo quando ele está para cair)
+      const hurt = allies.filter(o => dist(o, u) <= 520 && o.hp / o.maxHp < .45), self = u.hp / u.maxHp < .35;
+      if (hurt.length >= 3 || (self && hurt.length >= 1)) {
+        const cx = self ? u.x : hurt.reduce((a, o) => a + o.x, 0) / hurt.length, cy = self ? u.y : hurt.reduce((a, o) => a + o.y, 0) / hurt.length;
+        return this.castRally(u, allies.filter(o => Math.hypot(o.x - cx, o.y - cy) <= S.rally.radius), P, G, cx, cy);
+      }
+    }
+    if (st.heroSkillOn('duel', h) && u.cds.duel <= 0) {
+      const avg = foes.reduce((s, o) => s + o.maxHp, 0) / foes.length;
+      const champ = foes.filter(o => dist(o, u) <= S.duel.range && (o.stats.boss || o.maxHp >= avg * 1.8) && o.target && o.target !== u && o.target.side === 'player')
+        .sort((a, b) => b.maxHp - a.maxHp)[0];
+      if (champ) return this.castDuel(u, champ, P, G);
+    }
+    if (st.heroSkillOn('charge', h) && u.cds.charge <= 0) {
+      // só ataca quem está atrás e pouco protegido, e só se o herói ainda tem vida para aguentar lá dentro
+      const back = u.hp / u.maxHp > .5 && foes.filter(o => ['ranged', 'magic', 'healer'].includes(o.stats.role) && dist(o, u) > 140 && dist(o, u) <= S.charge.range
+        && foes.filter(q => q.stats.role === 'melee' && dist(q, o) < 160).length <= 2).sort((a, b) => dist(a, u) - dist(b, u))[0];
+      if (back) return this.castCharge(u, back, P, G);
+    }
+    if (st.heroSkillOn('volley', h) && u.cds.volley <= 0) {   // o grupo mais denso ao alcance
+      let best = null, bn = 3;
+      for (const o of foes) { if (dist(o, u) > S.volley.range) continue; const n = foes.filter(q => dist(q, o) <= S.volley.radius).length; if (n > bn) { bn = n; best = o; } }
+      if (best) return this.castVolley(u, best, foes, P);
+    }
+    if (st.heroSkillOn('warcry', h) && u.cds.warcry <= 0) {
+      const near = allies.filter(o => dist(o, u) <= S.warcry.radius);
+      if (near.filter(o => o.target).length >= 8 && foes.length >= 4) return this.castWarcry(u, near, P);
+    }
+  }
+  /** Chuva de Golpes: dano em todos do grupo escolhido */
+  castVolley(u, center, foes, P) {
+    const S = HERO_SKILLS.volley; u.cds.volley = S.cd;
+    const dmg = Math.round((u.stats.dmg || u.stats.heal || 20) * S.dmg * P);
+    this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#ffd84a', 26);
+    for (let i = 0; i < 5; i++) this.effect(i % 2 ? 'explosion1' : 'dust2', center.x + (Math.random() - .5) * S.radius * 1.4, center.y - 10 + (Math.random() - .5) * S.radius * .6, { scale: .7, sortBias: 200 });
+    for (const o of foes) if (o.alive && dist(o, center) <= S.radius) this.damage(o, dmg, u, 'volley');
+  }
+  /** Grito de Guerra: aliados em volta causam mais dano por alguns segundos */
+  castWarcry(u, near, P) {
+    const S = HERO_SKILLS.warcry, until = this.state.now + S.time * P; u.cds.warcry = S.cd;
+    this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#ff9f3a', 26);
+    for (const o of [u, ...near]) { o.warcryUntil = until; this.effect('dust1', o.x, o.y - 40, { scale: .8, sortBias: 200 }); }
+  }
+  /** Estandarte do Rei: cura em volta e ninguém cai por alguns segundos */
+  castRally(u, near, P, G, cx = u.x, cy = u.y) {
+    const S = HERO_SKILLS.rally, now = this.state.now;
+    u.cds.rally = S.cd;
+    this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#ffe27a', 26);
+    this.effect('explosion1', u.x, u.y - 20, { scale: .9, sortBias: 200 });
+    for (const o of new Set([u, ...near])) { this.heal(o, o.maxHp * S.heal * P * (1 + (G.rally ?? 0))); o.guardUntil = now + S.guard; this.effect('heal_' + PLAYER, o.x, o.y, { sortBias: 30 }); }
+    u.banner = { x: cx, y: cy, until: now + S.guard + 1.5 };
+  }
+  /** Desafio do Campeão: o campeão inimigo só bate no herói, que apanha menos e bate mais nele */
+  castDuel(u, champ, P, G) {
+    const S = HERO_SKILLS.duel, now = this.state.now;
+    u.cds.duel = S.cd;
+    u.duel = { target: champ, until: now + S.time * P, power: P, thorns: !!G.duel };
+    champ.taunt = { by: u, until: now + S.time * P };
+    champ.target = u; u.target = champ;
+    this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#ff9f3a', 26);
+    this.float('Desafiado!', champ.x, champ.y - 130, '#ff9f3a', 20);
+  }
+  /** Carga Perfurante: galope em linha reta até o inimigo de longe, ferindo e empurrando quem estiver no caminho */
+  castCharge(u, back, P, G) {
+    const S = HERO_SKILLS.charge;
+    u.cds.charge = S.cd * (G.charge ? .7 : 1);
+    const dx = back.x - u.x, dy = back.y - u.y, d = Math.hypot(dx, dy) || 1, go = Math.max(0, d - 50);
+    u.dash = { x0: u.x, y0: u.y, x1: u.x + dx / d * go, y1: u.y + dy / d * go, t: 0, dur: Math.min(.6, .2 + go / 1400), hit: new Set(), victim: back,
+      dmg: Math.round(u.stats.dmg * S.dmg * P * (G.charge ? 2 : 1)) };
+    u.flip = dx < 0; u.stop();
+    this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#8fd0ff', 26);
+  }
+  runDash(u, dt) {
+    const D = u.dash, S = HERO_SKILLS.charge;
+    D.t += dt;
+    const k = Math.min(1, D.t / D.dur), nx = D.x0 + (D.x1 - D.x0) * k, ny = D.y0 + (D.y1 - D.y0) * k;
+    if (this.walkableAt(nx, ny)) { u.x = nx; u.y = ny; }
+    if (Math.random() < .5) this.effect('dust1', u.x, u.y - 6, { scale: .9 });
+    const len = Math.hypot(D.x1 - D.x0, D.y1 - D.y0) || 1, px = -(D.y1 - D.y0) / len, py = (D.x1 - D.x0) / len;
+    for (const o of this.units) {
+      if (!o.alive || o.side !== 'enemy' || o.camp !== u.march?.camp || D.hit.has(o) || dist(o, u) > S.width) continue;
+      D.hit.add(o);
+      const side = Math.sign((o.x - u.x) * px + (o.y - u.y) * py) || 1, qx = o.x + px * side * S.push, qy = o.y + py * side * S.push;
+      if (this.walkableAt(qx, qy)) { o.x = qx; o.y = qy; }
+      this.damage(o, D.dmg, u, 'charge');
+    }
+    if (k >= 1) {
+      u.dash = null;
+      if (D.victim.alive && !D.hit.has(D.victim)) this.damage(D.victim, D.dmg, u, 'charge');
+      if (D.victim.alive) u.target = D.victim;
+    }
+  }
+
+  /* ---------- controle RTS: selecionar tropas e dar ordens com o mouse ---------- */
+  selectable(u) { return u.alive && u.side === 'player' && !u.station && !u.homeward && u.march?.phase === 'go'; }
+  selectBox(x0, y0, x1, y1, add) {
+    if (!add) this.sel.clear();
+    const ax = Math.min(x0, x1) - 16, bx = Math.max(x0, x1) + 16, ay = Math.min(y0, y1) - 16, by = Math.max(y0, y1) + 50;
+    for (const u of this.units) if (this.selectable(u) && u.x >= ax && u.x <= bx && u.y >= ay && u.y <= by) this.sel.add(u);
+    return this.sel.size;
+  }
+  selectAll() { this.sel = new Set(this.units.filter(u => this.selectable(u))); return this.sel.size; }
+  pickUnit(wx, wy, side) {
+    let best = null, bd = 46;
+    for (const u of this.units) {
+      if (!u.alive || (side === 'player' ? !this.selectable(u) : u.side !== 'enemy') || this.fogged(u.x, u.y)) continue;
+      const d = Math.hypot(u.x - wx, u.y - 34 - wy);
+      if (d < bd) { bd = d; best = u; }
+    }
+    return best;
+  }
+  /** botão direito: inimigo → atacar · acampamento → cercar · chão → mover (em formação) e segurar a posição */
+  command(wx, wy) {
+    const us = [...this.sel].filter(u => this.selectable(u));
+    if (!us.length) return 0;
+    const foe = this.pickUnit(wx, wy, 'enemy');
+    const c = foe ? null : this.camps.find(k => k.building?.alive && !this.fogged(k.building.x, k.building.y) && Math.hypot(wx - k.building.x, wy - (k.building.y - 60)) < k.building.radius + 30);
+    const tgt = foe ?? c?.building ?? null;
+    us.forEach((u, i) => {
+      u.rts = true; u.hold = null; u.target = null; u.think = 0; u.repath = 0; u.stop();
+      if (tgt) u.order = { kind: 'attack', target: tgt };
+      else { const a = i * 2.399, r = i ? 26 + Math.sqrt(i) * 24 : 0; u.order = { kind: 'move', x: wx + Math.cos(a) * r, y: wy + Math.sin(a) * r * .6 }; }
+    });
+    this.marker = { x: tgt ? tgt.x : wx, y: tgt ? tgt.y : wy, t: .8, atk: !!tgt };
+    return us.length;
+  }
+
+  /* ---------- construções do mundo: Santuário e Masmorra ---------- */
+  pickSite(wx, wy) {
+    for (const s of this.sites) {
+      if (this.fog[s.region] > .5) continue;
+      const b = s.b;
+      if (Math.abs(wx - b.x) < s.fw * 32 + 12 && wy < b.y + 20 && wy > b.y - b.baseY + 20) return s;
+    }
+    return null;
+  }
+  heal(t, n) { const h = Math.min(Math.round(n), t.maxHp - t.hp); t.hp += h; if (h > 0) this.float(`+${h}`, t.x, t.y - 100, '#8dff9e'); }
+  kill(u) {
+    if (!u.alive) return;
+    u.alive = false;
+    this.effect('dust2', u.x, u.y - 20, { scale: 1.8 });
+    if (u.type === 'hero' && u.side === 'player') {   // herói não morre: volta ferido para a vila e se recupera
+      const h = this.state.heroById(u.heroId);
+      if (h) this.state.woundHero(h);
+      const s = this.state.woundTime(), name = h ? HEROES[h.def].name : 'O herói';
+      this.float(`🩹 ${name} ferido!`, u.x, u.y - 130, '#ff8a7a', 26);
+      this.hooks.notice(`${name} foi ferido e voltou para a vila: ${Math.floor(s / 60)} min de recuperação (o Mosteiro encurta)`, 'red', 6000);
+      return;
+    }
+    if (u.station) { const g = this.state.garrison[u.station.slot]; if (g?.[u.type]) { g[u.type]--; if (!this.state.garrisonOf(u.station.slot)) delete this.state.garrison[u.station.slot]; } }
+    else if (u.side === 'player') this.state.away[u.type] = Math.max(0, (this.state.away[u.type] ?? 0) - 1);
+  }
+
+  /* ---------- ciclo ---------- */
+  update(dt) {
+    this.ready = true;
+    const now = this.state.now;
+    this.allyList = this.units.filter(u => u.alive && u.side === 'player');
+    this.foeList = this.units.filter(u => u.alive && u.side !== 'player');
+    for (const e of this.entities) if (e.alive) e.update(dt, this);
+    for (const w of this.water) w.update(dt);
+    this.separate(dt);
+    for (const u of this.units) if (u.commander && u.alive) this.heroBrain(u, dt);
+    for (const u of this.sel) if (!u.alive || !this.selectable(u)) this.sel.delete(u);
+    if (this.marker && (this.marker.t -= dt) <= 0) this.marker = null;
+    this.updateRaids(dt);
+    // guarnição recolhida chegando na vila
+    const hf = this.homeFront;
+    for (const u of this.units) if (u.homeward && u.alive && dist(u, hf) < 90) {
+      u.alive = false; this.effect('dust1', u.x, u.y - 10);
+      this.state.away[u.type] = Math.max(0, (this.state.away[u.type] ?? 0) - 1); this.state.army[u.type]++;
+    }
+    // nuvens se abrindo (ou fechando) por área
+    const vis = this.areas.filter(a => this.areaVisible(a));
+    for (const a of this.areas) { const want = this.areaVisible(a) ? 0 : 1; this.fog[a.id] += Math.max(-dt / 2.5, Math.min(dt / 2.5, want - this.fog[a.id])); }
+    if (vis.length > this.openN) this.hooks.notice(`☁ Novas terras reveladas: ${vis.filter(a => this.fog[a.id] > .5).map(a => a.name).join(', ')}`, 'gold', 5000);
+    this.openN = vis.length;
+
+    for (const c of this.camps) {
+      if (!c.building) { if (this.isOwnedTower(c)) continue; if (now >= c.deadUntil) this.spawnCamp(c); continue; }
+      // acampamentos fortes atiram flechas
+      if (c.level >= 2 && (c.cool -= dt) <= 0) {
+        const b = c.building;
+        const t = this.nearestEnemy({ x: b.x, y: b.y, side: 'enemy', post: b, camp: c }, ARROW_TOWER.range);
+        if (t) {
+          c.cool = ARROW_TOWER.cd;
+          const h = c.def.img === 'Tower' ? 120 : c.def.img === 'Castle' ? 170 : 90;
+          this.add(new Arrow({ x: b.x, y: b.y - h }, t, c.color, ARROW_TOWER.dmg + c.level * 2, null));
+        }
+      }
+      // guardas se recuperam quando não há luta por perto
+      const fighting = this.marches.some(m => m.camp === c && m.phase === 'go' && m.units.some(u => u.alive && dist(u, c.building) < 700));
+      if (!fighting) {
+        for (const g of c.guards) if (g.alive) g.hp = Math.min(g.maxHp, g.hp + 12 * dt);
+        c.building.hp = Math.min(c.building.maxHp, c.building.hp + 20 * dt);
+      }
+    }
+
+    for (const m of this.marches) {
+      m.units = m.units.filter(u => u.alive || u.returned);
+      for (const u of m.units) if (u.alive && u.stats.regen && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + u.stats.regen * dt);
+      if (m.phase === 'go' && !m.camp.building) this.recall(m);   // outro exército chegou antes
+      // marcha longa: acelera aos poucos até +50%; perto do destino volta ao normal (sem pressa na luta)
+      const mc = this.marchCenter(m);
+      if (mc) {
+        const dst = m.phase === 'go' && m.camp.building ? m.camp.building.front : this.homeFront;
+        const left = Math.hypot(dst.x - mc.x, dst.y - mc.y);
+        const want = MARCH_BOOST.max * Math.max(0, Math.min(1, (left - MARCH_BOOST.near) / (MARCH_BOOST.far - MARCH_BOOST.near)));
+        m.boost = (m.boost ?? 0) + Math.max(-MARCH_BOOST.rate * dt, Math.min(MARCH_BOOST.rate * dt, want - (m.boost ?? 0)));
+        const wind = 1 + this.state.bonus().march;   // Botas de Vento
+        for (const u of m.units) u.speedMul = u.target ? 1 : (1 + m.boost) * wind;
+        // o herói marcha no passo do exército: não chega sozinho na frente para apanhar de todo mundo
+        const H = m.hero;
+        if (H?.alive && !H.target && !H.rts) {
+          const slow = Math.min(...m.units.filter(o => o.alive && o !== H).map(o => o.stats.speed));
+          if (isFinite(slow)) H.speedMul = Math.min(H.speedMul, slow / H.stats.speed * (1 + m.boost) * wind);
+        }
+      }
+      if (m.phase === 'return') {
+        const f = this.homeFront;
+        for (const u of m.units) {
+          if (!u.alive || dist(u, f) > 90) continue;
+          u.alive = false; u.returned = true;
+          this.effect('dust1', u.x, u.y - 10);
+          if (u.type === 'hero') { const h = this.state.heroById(u.heroId); if (h) h.where = 'home'; this.state.syncHeroes(); continue; }
+          this.state.away[u.type] = Math.max(0, (this.state.away[u.type] ?? 0) - 1);
+          this.state.army[u.type]++;
+        }
+      }
+      const left = m.units.filter(u => u.alive);
+      if (!left.length) {
+        m.done = true;
+        if (m.phase === 'go') {
+          this.state.stats.defeats++;
+          this.hooks.battleEnd?.();
+          this.hooks.notice('Sua tropa foi derrotada…', 'red');
+        } else if (m.loot) {
+          for (const [r, n] of Object.entries(m.loot)) { this.state.res[r] += n; this.hooks.flyRes?.(r, n, this.home.x, this.home.y - 150); }
+          this.float(`+${m.loot.gold} ouro`, this.home.x, this.home.y - 220, RES_COLOR.gold, 26);
+          this.hooks.notice('Saque entregue na vila!', 'gold');
+        } else this.hooks.notice('Tropas de volta à vila');
+      }
+    }
+    this.marches = this.marches.filter(m => !m.done);
+
+    if (this.entities.some(e => !e.alive)) {
+      this.entities = this.entities.filter(e => e.alive);
+      this.units = this.units.filter(u => u.alive);
+    }
+  }
+  separate(dt) {
+    const CELL = 80, grid = new Map(), U = this.units, key = (x, y) => x * 8192 + y;
+    for (const u of U) { if (!u.alive) continue; const k = key((u.x / CELL) | 0, (u.y / CELL) | 0); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(u); }
+    for (const a of U) {
+      if (!a.alive) continue;
+      const cx = (a.x / CELL) | 0, cy = (a.y / CELL) | 0;
+      for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+        const list = grid.get(key(gx, gy)); if (!list) continue;
+        for (const b of list) {
+          if (b.id <= a.id) continue;
+          const dx = b.x - a.x, dy = b.y - a.y, min = a.radius + b.radius;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= min * min || d2 === 0) continue;
+          const d = Math.sqrt(d2), push = (min - d) * .5 * Math.min(1, dt * 10);
+          const nx = dx / d, ny = dy / d;
+          const am = a.state === 'attack' ? .2 : 1, bm = b.state === 'attack' ? .2 : 1;
+          const ax = a.x - nx * push * am, ay = a.y - ny * push * am, bx = b.x + nx * push * bm, by = b.y + ny * push * bm;
+          if (this.walkableAt(ax, ay)) { a.x = ax; a.y = ay; }
+          if (this.walkableAt(bx, by)) { b.x = bx; b.y = by; }
+        }
+      }
+    }
+  }
+
+  /* ---------- interação ---------- */
+  pickCamp(wx, wy) {
+    let best = null, bd = 170;
+    for (const c of this.camps) {
+      if (this.fog[c.region] > .5 || (c.kind !== 'tower' && !c.building)) continue;
+      const cx = (c.x + c.def.fw / 2) * TILE, cy = (c.y + c.def.fh) * TILE - 50;
+      const d = Math.hypot(wx - cx, wy - cy);
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best;
+  }
+  /* ---------- cristais arcanos ---------- */
+  crystalReady(cr) { return (this.state.crystals[cr.i] ?? 0) <= this.state.now; }
+  pickCrystal(wx, wy) {
+    for (const cr of this.crystals) if (this.fog[cr.region] <= .5 && Math.abs(wx - cr.x) < 40 && wy < cr.y + 14 && wy > cr.y - 80) return cr;
+    return null;
+  }
+  collectCrystal(cr) {
+    if (!this.crystalReady(cr)) return `Este cristal ainda está brotando (${Math.ceil(this.state.crystals[cr.i] - this.state.now)}s)`;
+    const n = CRYSTAL.amount(this.areas[cr.region].level);
+    this.state.res.crystal = (this.state.res.crystal ?? 0) + n;
+    this.state.crystals[cr.i] = this.state.now + CRYSTAL.respawn;
+    this.effect('magic_hit', cr.x, cr.y - 30, { scale: 1.6, sortBias: 300 });
+    this.float(`+${n} cristal${n > 1 ? 'is' : ''}`, cr.x, cr.y - 90, RES_COLOR.crystal, 24);
+    this.hooks.flyRes?.('crystal', n, cr.x, cr.y - 40);
+    return '';
+  }
+  pickHome(wx, wy) { return Math.abs(wx - this.home.x) < 170 && wy < this.home.y + 40 && wy > this.home.y - 240; }
+  campCenter(c) { return { x: (c.x + c.def.fw / 2) * TILE, y: (c.y + c.def.fh) * TILE }; }
+
+  /* ---------- camadas de desenho ---------- */
+  /** divisas dos territórios na vista normal: linha pontilhada suave, cada lado na cor da bandeira da área */
+  drawAreaBorders(ctx, cam) {
+    if (this.isStrategic(cam)) return;
+    const v = cam.view, { W, H, area, land } = this.map, T = TILE;
+    const x0 = Math.max(0, Math.floor(v.x0 / T) - 1), x1 = Math.min(W - 2, Math.ceil(v.x1 / T) + 1);
+    const y0 = Math.max(0, Math.floor(v.y0 / T) - 1), y1 = Math.min(H - 2, Math.ceil(v.y1 / T) + 1);
+    const paths = new Map(), seg = (a, ax, ay, bx, by) => { const c = areaFlag(this.areas[a]).c; let p = paths.get(c); if (!p) paths.set(c, p = new Path2D()); p.moveTo(ax, ay); p.lineTo(bx, by); };
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * W + x; if (!land[i]) continue;
+      const a = area[i];
+      if (land[i + 1] && area[i + 1] !== a) { const X = (x + 1) * T; seg(a, X - 5, y * T, X - 5, (y + 1) * T); seg(area[i + 1], X + 5, y * T, X + 5, (y + 1) * T); }
+      if (land[i + W] && area[i + W] !== a) { const Y = (y + 1) * T; seg(a, x * T, Y - 5, (x + 1) * T, Y - 5); seg(area[i + W], x * T, Y + 5, (x + 1) * T, Y + 5); }
+    }
+    ctx.save(); ctx.lineCap = 'round';
+    ctx.lineWidth = 16; ctx.globalAlpha = .16;                // faixa suave na cor de cada lado
+    for (const [c, p] of paths) { ctx.strokeStyle = c; ctx.stroke(p); }
+    ctx.setLineDash([7, 10]); ctx.lineWidth = 6.5; ctx.globalAlpha = .6; ctx.strokeStyle = '#fffaf0';
+    for (const p of paths.values()) ctx.stroke(p);          // contorno claro por baixo (aparece em qualquer chão)
+    ctx.lineWidth = 4; ctx.globalAlpha = .85;
+    for (const [c, p] of paths) { ctx.strokeStyle = c; ctx.stroke(p); }
+    ctx.restore();
+  }
+  drawUnder(ctx, t, dt, cam) {
+    if (cam) this.drawAreaBorders(ctx, cam);
+    // RTS: anel verde nas tropas selecionadas e o marcador da última ordem
+    if (this.sel.size) {
+      ctx.save(); ctx.strokeStyle = '#7dff8a'; ctx.lineWidth = 3; ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 3;
+      for (const u of this.sel) if (u.alive) { const r = u.radius + 8; ctx.beginPath(); ctx.ellipse(u.x, u.y - 2, r, r * .45, 0, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.restore();
+    }
+    if (this.marker) {
+      const m = this.marker, k = Math.max(0, m.t / .8), r = 14 + (1 - k) * 30;
+      ctx.save(); ctx.globalAlpha = k; ctx.strokeStyle = m.atk ? '#ff6b5b' : '#7dff8a'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.ellipse(m.x, m.y, r, r * .45, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
+    // habilidades do herói: área dourada do Estandarte e linha do Desafio
+    const now = this.state.now;
+    for (const u of this.units) {
+      if (!u.alive || !u.commander) continue;
+      if (u.banner?.until > now) {
+        const R = HERO_SKILLS.rally.radius, a = Math.min(1, u.banner.until - now) * .5;
+        ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = 'rgba(255,216,74,.18)'; ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(u.banner.x, u.banner.y, R, R * .45, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+      }
+      if (u.duel?.until > now && u.duel.target.alive) {
+        const o = u.duel.target;
+        ctx.save(); ctx.strokeStyle = 'rgba(255,120,60,.85)'; ctx.lineWidth = 3; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -t * 60;
+        ctx.beginPath(); ctx.moveTo(u.x, u.y - 30); ctx.lineTo(o.x, o.y - 30); ctx.stroke(); ctx.restore();
+      }
+    }
+
+    // rotas das marchas (linha tracejada animada, estilo RoK)
+    for (const m of this.marches) {
+      const c = this.marchCenter(m); if (!c) continue;
+      const dst = m.phase === 'go' && m.camp.building ? m.camp.building.front : this.homeFront;
+      ctx.save();
+      ctx.strokeStyle = m.phase === 'go' ? 'rgba(120,205,255,.9)' : 'rgba(255,226,122,.9)';
+      ctx.lineWidth = 5; ctx.setLineDash([16, 12]); ctx.lineDashOffset = -t * 40;
+      ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(dst.x, dst.y); ctx.stroke();
+      ctx.restore();
+    }
+    const s = this.selected;
+    if (s) {
+      const p = this.campCenter(s), pulse = .55 + Math.sin(t * 5) * .3, r = s.def.radius + 60;
+      ctx.strokeStyle = `rgba(255,120,100,${pulse})`; ctx.lineWidth = 4; ctx.setLineDash([12, 8]);
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + 20, r, r * .45, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+  drawOver(ctx, t, dt, cam) {
+    this.drawFog(ctx, t, cam);
+    // Santuário e Masmorra: placa com a situação
+    for (const s of this.sites) {
+      if (this.fog[s.region] > .3) continue;
+      const b = s.b, st = this.state, top = b.y - b.baseY;
+      const txt = s.id === 'sanctuary'
+        ? (st.sanct ? `🌙 Herói treinando · ${mmss(st.sanct.end - st.now)}` : '🌙 Santuário das Mil Luas')
+        : `🕳 Masmorra Abissal · ⚡ ${st.dungeon.energy}/${DUNGEON.energyMax}`;
+      pill(ctx, txt, b.x, top - 4, { size: 16, border: s.id === 'sanctuary' ? '#c9a0ff' : '#ff7aa0', bg: 'rgba(40,24,60,.92)' });
+      if (s.id === 'sanctuary' && st.sanct) {   // brilho lunar enquanto treina
+        const p = .5 + .5 * Math.sin(t * 2), g = ctx.createRadialGradient(b.x, b.y - 150, 10, b.x, b.y - 150, 170);
+        g.addColorStop(0, `rgba(200,170,255,${.25 + .2 * p})`); g.addColorStop(1, 'rgba(160,120,255,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y - 150, 170, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    for (const c of this.camps) {
+      if (this.fog[c.region] > .3) continue;            // debaixo das nuvens: nada aparece
+      const p = this.campCenter(c);
+      if (this.isOwnedTower(c)) {
+        const h = c.tower, raid = this.raidOn(c), g = this.state.garrisonOf(c.slot), top = (h ? h.y - h.baseY : p.y - 226) + 4;
+        pill(ctx, '🏳 Sua torre', p.x, top - 16, { size: 15, border: '#4fb4ff', bg: 'rgba(29,79,143,.9)' });
+        if (h && h.hp < h.maxHp) this.hpBar(ctx, h.x, top + 4, 90, h.hp / h.maxHp);
+        if (raid) pill(ctx, '⚔ Sob ataque!', p.x, top - 46 - Math.abs(Math.sin(t * 4)) * 4, { size: 16, bg: 'rgba(150,30,30,.92)', border: '#ff8a7a' });
+        if (g) pill(ctx, `🛡 ${g}`, p.x + 90, top - 16, { size: 15, border: '#9fd0ff', bg: 'rgba(29,79,143,.9)' });
+      } else if (c.building) {
+        const b = c.building, top = b.y - b.baseY + 10;
+        if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, Math.min(160, b.radius * 1.2), b.hp / b.maxHp);
+        pill(ctx, c.kind === 'tower' ? `🏰 Torre Nv ${c.level}` : c.def.monster ? `💀 Nv ${c.level}` : `⚔ Nv ${c.level}`, b.x, top - 24, { size: 16, border: c.kind === 'tower' ? '#ffd84a' : campTint(c) });
+      } else if (c.kind === 'tower') {
+        const s = Math.max(0, Math.ceil(c.deadUntil - this.state.now));
+        ctx.fillStyle = 'rgba(43,29,19,.35)'; ctx.beginPath(); ctx.ellipse(p.x, p.y - 10, 70, 22, 0, 0, 7); ctx.fill();
+        pill(ctx, `Torre em ruínas · inimigos voltam em ${s}s`, p.x, p.y - 40, { size: 14, bg: 'rgba(43,29,19,.7)' });
+      }
+    }
+    pill(ctx, 'Sua Vila', this.home.x, this.home.y - 262, { size: 18, border: '#4fb4ff', bg: 'rgba(29,79,143,.9)' });
+    this.drawAreaLabels(ctx, cam);
+    this.drawAreaFlags(ctx, cam, t);
+    this.drawFogLabels(ctx, cam);
+  }
+  /** nuvens sobre as áreas ainda não reveladas: máscara suave (1 pixel por tile) + nuvens do pacote numa grade fixa */
+  drawFog(ctx, t, cam) {
+    if (!this.fog.some(a => a > 0)) return;
+    const key = this.fog.map(a => a.toFixed(2)).join(',');
+    if (this.fogKey !== key) {
+      this.fogKey = key;
+      const { W, H, area } = this.map, g = this.fogMask.getContext('2d'), img = g.createImageData(W, H);
+      for (let i = 0; i < W * H; i++) { img.data[i * 4] = 214; img.data[i * 4 + 1] = 226; img.data[i * 4 + 2] = 236; img.data[i * 4 + 3] = Math.round(this.fog[area[i]] * 245); }
+      g.putImageData(img, 0, 0);
+    }
+    const v = cam.view, G = 220;
+    ctx.save(); ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.fogMask, 0, 0, this.width, this.height);
+    for (let gy = Math.floor((v.y0 - 160) / G); gy <= Math.ceil((v.y1 + 160) / G); gy++)
+      for (let gx = Math.floor((v.x0 - 300) / G); gx <= Math.ceil((v.x1 + 300) / G); gx++) {
+        const h = hash(gx, gy, 91), cx = gx * G + h * 110 + Math.sin(t * .2 + h * 6) * 16, cy = gy * G + hash(gx, gy, 92) * 90;
+        const a = this.areaAt(cx, cy); if (!a || this.fog[a.id] <= 0) continue;
+        const img = A.env['cloud' + (1 + Math.floor(h * 8))];
+        ctx.globalAlpha = this.fog[a.id];
+        ctx.drawImage(img, Math.round(cx - img.width / 2), Math.round(cy - img.height / 2));
+      }
+    ctx.restore();
+  }
+  /** rótulo no meio de cada área coberta: nome, nível e como revelar */
+  drawFogLabels(ctx, cam) {
+    const v = cam.view, z = 1 / Math.max(.35, cam.zoom);
+    for (const a of this.areas) {
+      if (this.fog[a.id] <= .3) continue;
+      const x = a.cx * TILE, y = a.cy * TILE;
+      if (x < v.x0 - 300 || x > v.x1 + 300 || y < v.y0 - 200 || y > v.y1 + 200) continue;
+      ctx.save(); ctx.globalAlpha = this.fog[a.id];
+      pill(ctx, `☁ ${a.name} · Nv ${a.level}`, x, y - 22 * z, { size: Math.round(22 * z), pad: 7 * z, bg: 'rgba(43,29,19,.88)', border: '#c9d6e3' });
+      pill(ctx, '🔒 Capture uma torre numa área vizinha para revelar', x, y + 16 * z, { size: Math.round(15 * z), pad: 7 * z, bg: 'rgba(43,29,19,.8)' });
+      ctx.restore();
+    }
+  }
+  /* ---------- bandeira de cada território ---------- */
+  /** onde fica a bandeira e o tamanho dela na tela (cresce quando a câmera se afasta, para continuar legível) */
+  flagBox(a, cam) {
+    const k = Math.min(10, Math.max(1, 1 / cam.zoom)), x = a.cx * TILE, y = a.cy * TILE - 60 * k;
+    return { x, y, k, x0: x - 34 * k, x1: x + 34 * k, y0: y - 74 * k, y1: y + 22 * k };
+  }
+  pickAreaFlag(wx, wy, cam) {
+    for (const a of this.areas) {
+      if (this.areaVisible && !this.areaVisible(a)) continue;
+      const f = this.flagBox(a, cam);
+      if (wx >= f.x0 && wx <= f.x1 && wy >= f.y0 && wy <= f.y1) return a;
+    }
+    return null;
+  }
+  /** bandeira balançando: mastro, pano na cor do território com o emblema, base azul quando a área é sua */
+  /** brasão de cada território (assets/ui/badges): aura azul se a área é sua, dourada se em disputa,
+      cinza enquanto coberta de nuvens; cresce e brilha com o mouse em cima. Embaixo: torres suas / total */
+  drawAreaFlags(ctx, cam, t) {
+    const v = cam.view;
+    for (const a of this.areas) {
+      if (!this.isStrategic(cam) && this.areaVisible && !this.areaVisible(a)) continue;   // no mapa estratégico aparecem todos (os inexplorados em cinza)
+      const f = this.flagBox(a, cam), k = f.k;
+      if (f.x1 < v.x0 - 50 || f.x0 > v.x1 + 50 || f.y1 < v.y0 - 50 || f.y0 > v.y1 + 50) continue;
+      const fog = this.fog[a.id] > .5, ctl = !fog && this.areaControlled(a), own = fog ? 0 : this.areaOwned(a), hot = this.hoverFlag === a;
+      const img = A.badges[badgeOf(a)], S = (hot ? 70 : 62) * k, cy = f.y - 36 * k + Math.sin(t * 2 + a.id) * 1.5 * k;
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(f.x, f.y + 2 * k, 22 * k, 6 * k, 0, 0, Math.PI * 2); ctx.fill();
+      if (ctl || own) {
+        const g = ctx.createRadialGradient(f.x, cy, 6 * k, f.x, cy, 44 * k);
+        g.addColorStop(0, ctl ? 'rgba(90,170,255,.6)' : 'rgba(255,210,90,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, cy, 44 * k, 0, Math.PI * 2); ctx.fill();
+      }
+      if (img) {
+        if (fog) { ctx.globalAlpha = .75; ctx.filter = 'grayscale(1) brightness(.9)'; }
+        if (hot) { ctx.shadowColor = '#fff6c0'; ctx.shadowBlur = 16 * k; }
+        ctx.drawImage(img, f.x - S / 2, cy - S / 2, S, S);
+        ctx.filter = 'none'; ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+      }
+      if (!fog) {
+        ctx.font = `800 ${Math.round(11 * k)}px "Fredoka", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        ctx.lineWidth = 3 * k; ctx.strokeStyle = '#2b1d13'; ctx.strokeText(`🏰 ${own}/${a.towers.length}`, f.x, f.y + 8 * k);
+        ctx.fillStyle = ctl ? '#8fd0ff' : '#fff6dd'; ctx.fillText(`🏰 ${own}/${a.towers.length}`, f.x, f.y + 8 * k);
+      }
+      ctx.restore();
+    }
+  }
+  /** rótulo discreto do território (nome, nível e torres) quando a câmera está afastada */
+  drawAreaLabels(ctx, cam) {
+    if (cam.zoom > .6) return;
+    const v = cam.view, z = 1 / Math.max(.3, cam.zoom);
+    for (const a of this.areas) {
+      if (this.fog[a.id] > .3) continue;
+      const x = a.cx * TILE, y = a.cy * TILE;
+      if (x < v.x0 - 300 || x > v.x1 + 300 || y < v.y0 - 200 || y > v.y1 + 200) continue;
+      const own = this.areaOwned(a), ctl = this.areaControlled(a);
+      ctx.save(); ctx.globalAlpha = .9;
+      pill(ctx, `${ctl ? '🏳 ' : ''}${a.name} · Nv ${a.level} · 🏰 ${own}/${a.towers.length}`, x, y, { size: Math.round(16 * z), pad: 6 * z, bg: ctl ? 'rgba(29,79,143,.85)' : 'rgba(43,29,19,.72)', border: ctl ? '#8fd0ff' : null });
+      ctx.restore();
+    }
+  }
+  hpBar(ctx, x, y, w, k) {
+    x = Math.round(x - w / 2); y = Math.round(y);
+    ctx.fillStyle = '#2b1d13'; ctx.fillRect(x - 2, y - 2, w + 4, 11);
+    ctx.fillStyle = '#5a3a24'; ctx.fillRect(x, y, w, 7);
+    ctx.fillStyle = k > .5 ? '#ff6b6b' : '#ff9f3a'; ctx.fillRect(x, y, w * k, 7);
+  }
+  /* ---------- vista estratégica (zoom bem afastado): mapa político dos territórios ---------- */
+  isStrategic(cam) { return cam.zoom < STRAT_ZOOM; }
+  /** camada com a cor de cada área (sua, disputada, livre, coberta) e as fronteiras; refeita só quando algo muda */
+  areaLayer() {
+    const key = this.areas.map(a => this.areaOwned(a) + (this.fog[a.id] > .5 ? 'f' : '')).join('|');
+    if (this._alKey === key) return this._al;
+    this._alKey = key;
+    const S = 4, { W, H, area } = this.map, c = this._al ??= document.createElement('canvas');
+    c.width = W * S; c.height = H * S;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, c.width, c.height);
+    const col = this.areas.map(a => this.fog[a.id] > .5 ? 'rgba(205,214,224,.82)' : this.areaControlled(a) ? 'rgba(79,180,255,.45)'
+      : this.areaOwned(a) ? 'rgba(79,180,255,.2)' : 'rgba(255,236,190,.14)');
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x; if (!this.map.land[i]) continue;
+      g.fillStyle = col[area[i]]; g.fillRect(x * S, y * S, S, S);
+    }
+    g.fillStyle = 'rgba(43,29,19,.85)';
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x; if (!this.map.land[i]) continue;
+      if (x + 1 < W && this.map.land[i + 1] && area[i + 1] !== area[i]) g.fillRect(x * S + S - 1, y * S, 2, S);
+      if (y + 1 < H && this.map.land[i + W] && area[i + W] !== area[i]) g.fillRect(x * S, y * S + S - 1, S, 2);
+    }
+    return c;
+  }
+  drawStrategic(ctx, cam, t) {
+    ctx.save(); ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.areaLayer(), 0, 0, this.width, this.height);
+    ctx.restore();
+    const z = 1 / cam.zoom, dot = (x, y, r, fill, stroke = '#2b1d13') => {
+      ctx.beginPath(); ctx.arc(x, y, r * z, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2 * z; ctx.strokeStyle = stroke; ctx.stroke();
+    };
+    // marchas: linha até o alvo
+    for (const m of this.marches) {
+      const c = this.marchCenter(m); if (!c) continue;
+      const dst = m.phase === 'go' && m.camp.building ? m.camp.building.front : this.homeFront;
+      ctx.save(); ctx.strokeStyle = m.phase === 'go' ? 'rgba(120,205,255,.95)' : 'rgba(255,226,122,.95)'; ctx.lineWidth = 3 * z; ctx.setLineDash([10 * z, 8 * z]);
+      ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(dst.x, dst.y); ctx.stroke(); ctx.restore();
+      dot(c.x, c.y, 6, '#8fd0ff');
+    }
+    for (const c of this.camps) {
+      if (this.fog[c.region] > .5) continue;
+      const p = this.campCenter(c);
+      if (c.kind === 'tower') {
+        const own = this.isOwnedTower(c), raid = own && this.raidOn(c);
+        dot(p.x, p.y - 30, 9, own ? '#4fb4ff' : c.building ? '#e2533f' : '#8a7a6a', raid && (t * 4 | 0) % 2 ? '#ff4a3a' : '#2b1d13');
+        ctx.fillStyle = '#fff'; ctx.font = `700 ${Math.round(10 * z)}px "Fredoka", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('♜', p.x, p.y - 30 + z); ctx.textBaseline = 'alphabetic';
+      } else if (c.building) dot(p.x, p.y - 20, 6, c.def.monster ? '#c084ff' : '#ffb02e');
+    }
+    for (const s of this.sites) if (this.fog[s.region] <= .5) dot(s.b.x, s.b.y - 40, 7, s.id === 'sanctuary' ? '#c9a0ff' : '#ff7aa0');
+    this.drawAreaFlags(ctx, cam, t);
+    pill(ctx, '🏰 Sua Vila', this.home.x, this.home.y - 80 * z, { size: Math.round(15 * z), pad: 6 * z, bg: 'rgba(29,79,143,.95)', border: '#8fd0ff' });
+    for (const a of this.areas) {
+      const x = a.cx * TILE, y = a.cy * TILE, fog = this.fog[a.id] > .5, own = this.areaOwned(a), ctl = this.areaControlled(a);
+      pill(ctx, fog ? `☁ ${a.name}` : `${ctl ? '🏳 ' : ''}${a.name}`, x, y - 14 * z, { size: Math.round(15 * z), pad: 6 * z, bg: ctl ? 'rgba(29,79,143,.92)' : 'rgba(43,29,19,.85)', border: ctl ? '#8fd0ff' : null });
+      if (!fog) pill(ctx, `Nv ${a.level} · 🏰 ${own}/${a.towers.length}`, x, y + 12 * z, { size: Math.round(12 * z), pad: 5 * z, bg: 'rgba(43,29,19,.7)' });
+    }
+  }
+  /** minimapa: base do terreno + territórios, torres, castelo e tropas */
+  drawMini(g, base, s) {
+    g.drawImage(base, 0, 0);
+    g.save(); g.globalAlpha = .9; g.imageSmoothingEnabled = true; g.drawImage(this.areaLayer(), 0, 0, this.map.W * s, this.map.H * s); g.restore();
+    for (const c of this.camps) {
+      if (this.fog[c.region] > .5) continue;
+      if (c.kind === 'tower') { g.fillStyle = this.isOwnedTower(c) ? '#4fb4ff' : c.building ? '#e2533f' : '#6b5a4a'; g.fillRect(c.x * s, c.y * s, 2 * s, s * 1.5); }
+      else if (c.building) { g.fillStyle = campTint(c); g.fillRect(c.x * s, c.y * s, c.def.fw * s, c.def.fh * s); }
+    }
+    g.fillStyle = '#1d4f8f'; g.fillRect(HOME.x * s, HOME.y * s, 5 * s, 2 * s);
+    g.fillStyle = '#9fe0ff';
+    for (const u of this.units) if (u.side === 'player') g.fillRect(u.x / TILE * s - 1.5, u.y / TILE * s - 1.5, 3, 3);
+    g.fillStyle = '#ff4a3a';
+    for (const r of this.raids) for (const u of r.units) if (u.alive) g.fillRect(u.x / TILE * s - 2, u.y / TILE * s - 2, 4, 4);
+  }
+  /** área coberta de nuvens debaixo do mouse (para o popup) */
+  fogInfo(wx, wy) { const a = this.areaAt(wx, wy); return a && this.fog[a.id] > .5 ? { area: a } : null; }
+}
+
+/** cristal arcano no chão do mundo: brilha quando pronto; depois de coletado fica pequeno e apagado até brotar de novo */
+class CrystalNode extends Entity {
+  constructor(world, i, x, y) { super(x, y); this.w = world; this.i = i; this.region = world.areaAt(x, y - 10)?.id ?? 0; this.t = Math.random() * 6; this.sortBias = -6; }
+  update(dt) { this.t += dt; }
+  draw(ctx) {
+    const img = A.fx.crystal; if (!img) return;
+    const ready = this.w.crystalReady(this);
+    const left = ready ? 0 : Math.max(0, (this.w.state.crystals[this.i] - this.w.state.now) / CRYSTAL.respawn);   // 1 = acabou de coletar
+    const k = ready ? 1 : .35 + .4 * (1 - left), s = 60 * k;
+    ctx.save();
+    if (ready) {
+      const p = .5 + .5 * Math.sin(this.t * 2.4), g = ctx.createRadialGradient(this.x, this.y - 24, 4, this.x, this.y - 24, 56);
+      g.addColorStop(0, `rgba(210,170,255,${.35 + .25 * p})`); g.addColorStop(1, 'rgba(160,100,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(this.x, this.y - 24, 56, 0, Math.PI * 2); ctx.fill();
+    } else ctx.globalAlpha = .55;
+    ctx.drawImage(img, this.x - s / 2, this.y - s + 6, s, s);
+    if (ready) {   // brilhinhos subindo
+      ctx.fillStyle = '#fff';
+      for (let j = 0; j < 3; j++) {
+        const q = (this.t * .6 + j / 3) % 1;
+        ctx.globalAlpha = Math.sin(q * Math.PI);
+        ctx.fillRect(this.x - 18 + j * 17 + Math.sin(this.t * 3 + j) * 4, this.y - 30 - q * 46, 3, 3);
+      }
+    }
+    ctx.restore();
+  }
+}

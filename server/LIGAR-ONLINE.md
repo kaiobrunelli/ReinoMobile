@@ -1,0 +1,76 @@
+# Como ligar o Reino online
+
+Hoje o jogo já tem as telas de **entrar com Google**, **escolher nome de jogador** e o quadro **Conta** nas Opções.
+O servidor está **desligado**: o botão do Google abre uma conta de demonstração (só no seu computador).
+Para ligar de verdade são 4 partes, nesta ordem. Nada no código do jogo precisa mudar, só o `ONLINE` em `src/config.js`.
+
+---
+
+## 1. Criar o projeto no Supabase (login + banco)
+
+1. Entre em **supabase.com** → **New project**. Anote a senha do banco.
+2. Quando terminar de criar: **SQL Editor** → **New query** → cole todo o arquivo `server/supabase/schema.sql` → **Run**.
+   Isso cria as tabelas `profiles` (nome do jogador) e `villages` (save da vila) com as regras de segurança.
+3. Em **Project Settings → API** copie:
+   - **Project URL** (ex.: `https://abcdefgh.supabase.co`)
+   - a chave **anon public**
+   - ⚠ A chave **service_role** é secreta: **nunca** coloque no jogo.
+
+## 2. Criar o login do Google
+
+1. Entre em **console.cloud.google.com** → crie um projeto (ex.: "Reino").
+2. **APIs e serviços → Tela de consentimento OAuth**: tipo *Externo*, nome do app "Reino", seu e-mail de suporte. Salvar.
+3. **APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth**:
+   - Tipo: **Aplicativo da Web**
+   - **URIs de redirecionamento autorizados**: `https://SEU-PROJETO.supabase.co/auth/v1/callback`
+     (o endereço exato aparece no Supabase em **Authentication → Providers → Google**)
+4. Copie o **ID do cliente** e a **Chave secreta do cliente**.
+5. No Supabase: **Authentication → Providers → Google** → ative, cole o ID e a chave secreta → **Save**.
+
+## 3. Publicar o jogo (Vercel)
+
+O login do Google **não funciona abrindo o arquivo** (`file://`): o Google precisa devolver o jogador para um endereço `https`.
+
+1. Suba a pasta `ChienBao` para um repositório no GitHub (ou use o `vercel` na linha de comando).
+2. Em **vercel.com → Add New → Project** → escolha o repositório → **Deploy** (é um site estático, sem configuração).
+3. Anote o endereço, ex.: `https://reino.vercel.app`.
+4. No Supabase: **Authentication → URL Configuration**:
+   - **Site URL**: `https://reino.vercel.app`
+   - **Redirect URLs**: adicione `https://reino.vercel.app/**` (e `http://localhost:5193/**` para testar no computador)
+
+## 4. Ligar no jogo
+
+Em `src/config.js`:
+
+```js
+export const ONLINE = {
+  enabled: true,
+  supabaseUrl: 'https://abcdefgh.supabase.co',
+  supabaseAnonKey: 'cole-aqui-a-chave-anon',
+};
+```
+
+Depois rode `node tools/bundle-reino.js` e publique de novo.
+
+Pronto. A partir daí:
+- **Entrar com Google** abre o login de verdade e volta para o jogo logado.
+- No primeiro acesso o jogador escolhe **nome** (único, conferido no banco), **brasão** e **nome do reino**.
+- A vila é salva na nuvem **a cada minuto**; ao entrar em outro computador, o save mais novo vale.
+- **Jogar offline** continua funcionando (sem conta, salvo só no navegador).
+
+---
+
+## O que cada arquivo faz
+
+| Arquivo | Papel |
+|---|---|
+| `src/online.js` | Conta (Google pelo Supabase), perfil, conferir nome, save na nuvem. Desligado = modo demonstração |
+| `src/auth.js` | Telas: entrar, escolher nome, quadro "Conta" nas Opções, botão do jogador no topo |
+| `server/supabase/schema.sql` | Tabelas e regras de segurança do banco |
+
+## Depois (mundo compartilhado)
+
+Para vários jogadores no **mesmo mundo** (territórios disputados, ataques entre jogadores, ranking, guildas) falta
+um processo que rode o mundo **24 horas** (as marchas e a renda acontecem mesmo com todo mundo desconectado).
+Opções: uma função agendada do Supabase (Edge Function + cron) para coisas simples, ou um servidor pequeno
+(Fly.io / Railway) para o mundo em tempo real. As contas e perfis feitos agora já servem para essa fase.

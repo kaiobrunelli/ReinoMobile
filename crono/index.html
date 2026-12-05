@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crono · Mapa do Reino</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #fdf8ee; font-family: system-ui, sans-serif; }
+  #app { position: fixed; inset: 0; }
+  .crono-bar { display: flex; gap: 6px; align-items: center; }
+  .crono-bar button, .crono-bar a {
+    font: 600 13px system-ui, sans-serif; padding: 7px 10px; border-radius: 8px; cursor: pointer; text-decoration: none;
+    border: 1px solid #d0c4f5; background: #f1edff; color: #4a3a99; white-space: nowrap;
+  }
+  .crono-bar button:hover, .crono-bar a:hover { background: #e4dcff; }
+  .crono-bar button.is-new { background: #ffec99; border-color: #f08c00; color: #7a4a00; animation: pisca 1.2s ease-in-out infinite alternate; }
+  @keyframes pisca { to { box-shadow: 0 0 0 4px rgba(240,140,0,.25); } }
+  .crono-bar small { color: #868e96; font-size: 12px; min-width: 52px; text-align: right; }
+  #erro { display: none; position: fixed; inset: 0; place-items: center; text-align: center; padding: 24px; color: #5c3b1e; }
+  #erro b { display: block; font-size: 20px; margin-bottom: 8px; }
+</style>
+<!-- Excalidraw (o mesmo editor do excalidraw.com) carregado da internet -->
+<script>window.EXCALIDRAW_ASSET_PATH = 'https://unpkg.com/@excalidraw/excalidraw@0.17.6/dist/';</script>
+<script src="https://unpkg.com/react@18.2.0/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@excalidraw/excalidraw@0.17.6/dist/excalidraw.production.min.js"></script>
+<script src="mapa-jogo.js"></script>
+</head>
+<body>
+<div id="app"></div>
+<div id="erro"><div><b>Não foi possível abrir o quadro</b>O editor vem da internet (unpkg.com). Verifique a conexão e recarregue a página.</div></div>
+
+<script>
+(function () {
+  if (!window.ExcalidrawLib || !window.React) { document.getElementById('erro').style.display = 'grid'; return; }
+  const { Excalidraw, convertToExcalidrawElements, MainMenu } = ExcalidrawLib;
+  const h = React.createElement;
+  const KEY = 'reino.crono.v1';
+
+  const original = () => convertToExcalidrawElements(buildReinoMap());
+
+  // quadro salvo neste navegador (ou o mapa original do jogo)
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { saved = null; }
+  const initialData = saved?.elements?.length
+    ? { elements: saved.elements, files: saved.files ?? {}, appState: { ...saved.appState, collaborators: new Map() } }
+    : { elements: original(), appState: { viewBackgroundColor: '#fdf8ee' }, scrollToContent: true };
+
+  // versão do mapa em que este quadro se baseia: se mapa-jogo.js for mais novo, o botão avisa
+  const VER = buildReinoMap.version ?? 1;
+  let boardVer = saved?.elements?.length ? (saved.ver ?? 1) : VER, setNew = () => {};
+  let api = null, timer = 0, setStatus = () => {};
+  function save(elements, appState, files) {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      try {
+        const keep = elements.filter(e => !e.isDeleted);
+        const { viewBackgroundColor, scrollX, scrollY, zoom, gridSize, theme, currentItemFontFamily } = appState;
+        // só as imagens que ainda estão no quadro
+        const used = {}; for (const e of keep) if (e.fileId && files[e.fileId]) used[e.fileId] = files[e.fileId];
+        localStorage.setItem(KEY, JSON.stringify({ ver: boardVer, elements: keep, files: used,
+          appState: { viewBackgroundColor, scrollX, scrollY, zoom, gridSize, theme, currentItemFontFamily } }));
+        setStatus('salvo ✓');
+      } catch (err) { setStatus('não salvou'); console.warn(err); }
+    }, 500);
+  }
+
+  function restore() {
+    if (!api || !confirm('Voltar para o mapa original do jogo? O que você desenhou aqui será substituído.\n\nDica: antes, use o menu ☰ → "Salvar em..." para guardar uma cópia.')) return;
+    boardVer = VER; setNew(false);
+    api.updateScene({ elements: original() });
+    api.history?.clear?.();
+    setTimeout(() => api.scrollToContent(undefined, { fitToContent: true }), 50);
+  }
+
+  function Bar() {
+    const [status, set] = React.useState('');
+    const [isNew, setIsNew] = React.useState(boardVer < VER);
+    setStatus = s => { set(s); clearTimeout(Bar.t); Bar.t = setTimeout(() => set(''), 1500); };
+    setNew = setIsNew;
+    return h('div', { className: 'crono-bar' },
+      h('small', null, status),
+      h('button', { onClick: () => api?.scrollToContent(undefined, { fitToContent: true }), title: 'Enquadrar o mapa todo' }, 'Ver tudo'),
+      isNew
+        ? h('button', { onClick: restore, className: 'is-new', title: 'O jogo mudou: recria o mapa com as novidades (substitui o quadro atual)' }, '✨ Mapa atualizado')
+        : h('button', { onClick: restore, title: 'Recriar o mapa do jogo do zero' }, 'Mapa original'),
+      h('a', { href: '../index.html', title: 'Abrir o jogo' }, '▶ Jogo'));
+  }
+
+  function App() {
+    return h('div', { style: { position: 'absolute', inset: 0 } },
+      h(Excalidraw, {
+        initialData,
+        langCode: 'pt-BR',
+        excalidrawAPI: a => { api = a; },
+        onChange: save,
+        renderTopRightUI: () => h(Bar),
+        UIOptions: { canvasActions: { loadScene: true, saveToActiveFile: true, export: { saveFileToDisk: true } } },
+      },
+        h(MainMenu, null,
+          h(MainMenu.DefaultItems.LoadScene),
+          h(MainMenu.DefaultItems.SaveToActiveFile),
+          h(MainMenu.DefaultItems.Export),
+          h(MainMenu.DefaultItems.SaveAsImage),
+          h(MainMenu.Separator),
+          h(MainMenu.Item, { onSelect: restore }, 'Voltar ao mapa original do jogo'),
+          h(MainMenu.Separator),
+          h(MainMenu.DefaultItems.ClearCanvas),
+          h(MainMenu.DefaultItems.ToggleTheme),
+          h(MainMenu.DefaultItems.ChangeCanvasBackground),
+          h(MainMenu.DefaultItems.Help))));
+  }
+
+  ReactDOM.createRoot(document.getElementById('app')).render(h(App));
+})();
+</script>
+</body>
+</html>

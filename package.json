@@ -1,0 +1,14 @@
+{
+  "name": "chienbao",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Reino — jogo de vila e mundo com os assets do Tiny Swords (index.html abre direto do disco)",
+  "scripts": {
+    "serve": "node tools/serve.js 5193",
+    "ui:reino": "node tools/prepare-reino-ui.js",
+    "build:reino": "node tools/bundle-reino.js"
+  },
+  "devDependencies": {
+    "sharp": "^0.33.5"
+  }
+}

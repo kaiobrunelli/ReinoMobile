@@ -1,0 +1,174 @@
+// Câmera e desenho em camadas, comum às duas cenas (vila e mundo):
+// água → pedras/pato → espuma → terreno → camada "abaixo" da cena → entidades por Y → camada "acima" → nuvens.
+import { TILE } from './config.js';
+import { A } from './assets.js';
+import { drawFrame } from './anim.js';
+
+/** quanto a câmera pode passar da borda do mapa, em fração de meia tela (0,6 = 30% da largura visível) */
+const OVERSCROLL = { x: .6, y: .5 };
+
+export class Camera {
+  constructor(scene) {
+    this.scene = scene;
+    this.x = scene.width / 2; this.y = scene.height / 2;
+    this.zoom = 0.8; this.vw = 1; this.vh = 1;
+    this.fly = null;
+  }
+  resize(w, h) {
+    this.vw = w; this.vh = h;
+    // o mundo afasta até caber inteiro na tela (vista estratégica); a vila fica no limite de sempre
+    this.minZoom = this.scene.isStrategic ? Math.min(w / this.scene.width, h / this.scene.height) * .92 : Math.max(w / this.scene.width, h / this.scene.height, .35);
+    this.setZoom(this.zoom);
+  }
+  setZoom(z, ax = this.vw / 2, ay = this.vh / 2) {
+    const before = this.toWorld(ax, ay);
+    this.zoom = Math.min(2.2, Math.max(this.minZoom ?? .35, z));
+    const after = this.toWorld(ax, ay);
+    this.x += before.x - after.x; this.y += before.y - after.y;
+    this.clamp();
+  }
+  clamp() {
+    const hw = this.vw / 2 / this.zoom, hh = this.vh / 2 / this.zoom;
+    // folga além da borda (mostra mar): dá para tirar das beiradas o que fica atrás dos painéis
+    // zoom afastado (vista estratégica): mais folga, e dá para arrastar um pouco mesmo quando o mapa inteiro cabe na tela
+    const far = this.scene.isStrategic?.(this), mx = hw * (OVERSCROLL.x + (far ? .15 : 0)), my = hh * (OVERSCROLL.y + (far ? .25 : 0));
+    const fit = (c, h, m, size) => { let lo = h - m, hi = size - h + m; if (lo > hi) { lo = size / 2 - h * .3; hi = size / 2 + h * .3; } return Math.min(hi, Math.max(lo, c)); };
+    this.x = fit(this.x, hw, mx, this.scene.width);
+    this.y = fit(this.y, hh, my, this.scene.height);
+  }
+  /** desliza suavemente até um ponto */
+  flyTo(x, y, dur = .6) { this.fly = { x0: this.x, y0: this.y, x1: x, y1: y, t: 0, dur }; }
+  update(dt) {
+    if (!this.fly) return;
+    const f = this.fly; f.t += dt;
+    const k = Math.min(1, f.t / f.dur), e = 1 - (1 - k) ** 3;
+    this.x = f.x0 + (f.x1 - f.x0) * e; this.y = f.y0 + (f.y1 - f.y0) * e;
+    this.clamp();
+    if (k >= 1) this.fly = null;
+  }
+  toWorld(sx, sy) { return { x: (sx - this.vw / 2) / this.zoom + this.x, y: (sy - this.vh / 2) / this.zoom + this.y }; }
+  toScreen(wx, wy) { return { x: (wx - this.x) * this.zoom + this.vw / 2, y: (wy - this.y) * this.zoom + this.vh / 2 }; }
+  get view() { const hw = this.vw / 2 / this.zoom, hh = this.vh / 2 / this.zoom; return { x0: this.x - hw, y0: this.y - hh, x1: this.x + hw, y1: this.y + hh }; }
+}
+
+export class Renderer {
+  constructor(canvas) {
+    this.c = canvas; this.ctx = canvas.getContext('2d');
+    this.waterPattern = null;
+    this.dpr = 1;
+  }
+
+  resize(cams) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = this.c.clientWidth, h = this.c.clientHeight;
+    this.c.width = Math.round(w * dpr); this.c.height = Math.round(h * dpr);
+    this.dpr = dpr;
+    for (const cam of cams) cam.resize(w, h);
+  }
+
+  /** nuvens próprias de cada cena */
+  cloudsFor(scene) {
+    const n = Math.round(scene.width / 700);
+    return scene._clouds ??= Array.from({ length: n }, (_, i) => ({
+      img: A.env['cloud' + (1 + i % 8)], x: Math.random() * scene.width, y: 40 + (i / n) * scene.height + Math.random() * 100,
+      v: 6 + Math.random() * 8, a: .45 + Math.random() * .25,
+    }));
+  }
+
+  draw(scene, cam, dt, t) {
+    const { ctx } = this;
+    const z = cam.zoom * this.dpr;
+    this.waterPattern ??= ctx.createPattern(A.env.water, 'repeat');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#47a9b0'; ctx.fillRect(0, 0, this.c.width, this.c.height);
+    ctx.setTransform(z, 0, 0, z, (cam.vw / 2 - cam.x * cam.zoom) * this.dpr, (cam.vh / 2 - cam.y * cam.zoom) * this.dpr);
+    ctx.imageSmoothingEnabled = false;
+    const v = cam.view, strat = scene.isStrategic?.(cam);
+    ctx.fillStyle = this.waterPattern; ctx.fillRect(v.x0 - 64, v.y0 - 64, v.x1 - v.x0 + 128, v.y1 - v.y0 + 128);
+    if (strat) {   // mapa político: só o terreno + territórios, torres e rótulos (sem desenhar milhares de entidades)
+      ctx.imageSmoothingEnabled = true;
+      if (scene.overview) ctx.drawImage(scene.overview, 0, 0, scene.width, scene.height); else this.drawGround(scene, v);
+      scene.drawStrategic(ctx, cam, t);
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      scene.drawScreen?.(ctx, cam);
+      return;
+    }
+
+    for (const r of scene.water) if (this.visible(cam, r, 64)) r.draw(ctx);
+    scene.duck?.draw(ctx);
+
+    const foam = A.env.foam;
+    for (const [x, y, off] of scene.map.coast) {
+      const px = x * TILE + 32, py = y * TILE + 32;
+      if (px < v.x0 - 128 || px > v.x1 + 128 || py < v.y0 - 128 || py > v.y1 + 128) continue;
+      drawFrame(ctx, foam, Math.floor(t * foam.fps) + off, px, py);
+    }
+    this.drawGround(scene, v);
+
+    scene.drawUnder?.(ctx, t, dt, cam);
+
+    const list = scene.entities.filter(e => this.visible(cam, e, 280)).sort((a, b) => a.sortY - b.sortY);
+    for (const e of list) e.draw(ctx, t);
+
+    // barras de vida e nível das unidades
+    for (const u of scene.units) {
+      if (!u.alive || !this.visible(cam, u, 120) || u.type === 'pawn' || (u.fade ?? 1) < 1) continue;
+      const y = u.y - (u.type === 'lancer' ? 112 : 92);
+      if (!u.hideBar && (u.hp < u.maxHp || scene.alwaysBars)) this.hpBar(ctx, u.x, y, 44, u.hp / u.maxHp, u.team);
+      if (u.level > 1) this.levelPips(ctx, u.x, u.hideBar ? y + 6 : y - 9, u.level);
+    }
+
+    scene.drawOver?.(ctx, t, dt, cam);
+
+    for (const cl of this.cloudsFor(scene)) {
+      cl.x += cl.v * dt;
+      if (cl.x > scene.width + 300) cl.x = -600;
+      ctx.globalAlpha = cl.a; ctx.drawImage(cl.img, cl.x, cl.y); ctx.globalAlpha = 1;
+    }
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    scene.drawScreen?.(ctx, cam);
+  }
+
+  /** terreno: imagem única (vila) ou só os pedaços visíveis (mundo grande) */
+  drawGround(scene, v) {
+    const ctx = this.ctx;
+    if (!scene.groundChunks) { ctx.drawImage(scene.ground, 0, 0); return; }
+    for (const k of scene.groundChunks)
+      if (k.x < v.x1 && k.x + k.c.width > v.x0 && k.y < v.y1 && k.y + k.c.height > v.y0) ctx.drawImage(k.c, k.x, k.y);
+  }
+  visible(cam, e, pad) { const v = cam.view; return e.x > v.x0 - pad && e.x < v.x1 + pad && e.y > v.y0 - pad && e.y < v.y1 + pad * 1.6; }
+
+  hpBar(ctx, x, y, w, k, team, h = 7) {
+    x = Math.round(x - w / 2); y = Math.round(y);
+    ctx.fillStyle = '#2b1d13'; ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+    ctx.fillStyle = '#5a3a24'; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = k > .5 ? (team === 'blue' ? '#5ec8ff' : '#ff6b6b') : k > .25 ? '#ffc24a' : '#ff4a3a';
+    ctx.fillRect(x, y, Math.max(0, w * k), h);
+    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(x, y, Math.max(0, w * k), 2);
+  }
+  /** losangos dourados indicando o nível 2/3 da tropa */
+  levelPips(ctx, x, y, n) {
+    for (let i = 0; i < n; i++) {
+      const px = Math.round(x + (i - (n - 1) / 2) * 9);
+      ctx.fillStyle = '#2b1d13';
+      ctx.beginPath(); ctx.moveTo(px, y - 5); ctx.lineTo(px + 5, y); ctx.lineTo(px, y + 5); ctx.lineTo(px - 5, y); ctx.fill();
+      ctx.fillStyle = '#ffd84a';
+      ctx.beginPath(); ctx.moveTo(px, y - 3); ctx.lineTo(px + 3, y); ctx.lineTo(px, y + 3); ctx.lineTo(px - 3, y); ctx.fill();
+    }
+  }
+}
+
+/** pílula de texto no mundo (rótulos, cronômetros) */
+export function pill(ctx, text, x, y, { bg = 'rgba(43,29,19,.88)', fg = '#fff3dc', size = 15, pad = 7, border = null } = {}) {
+  ctx.font = `700 ${size}px "Fredoka", system-ui, sans-serif`;
+  const w = Math.ceil(ctx.measureText(text).width) + pad * 2, h = size + 8;
+  const x0 = Math.round(x - w / 2), y0 = Math.round(y - h / 2);
+  ctx.fillStyle = bg;
+  ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 6); ctx.fill();
+  if (border) { ctx.strokeStyle = border; ctx.lineWidth = 2; ctx.stroke(); }
+  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, y + 1);
+  ctx.textBaseline = 'alphabetic';
+  return w;
+}
