@@ -136,17 +136,18 @@ export class Online {
     if (this.mode !== 'online' || !this.world) return null;
     const w = this.world.id;
     const [t, c, l] = await Promise.all([
-      this.client.from('world_towers').select('slot, seat, owner').eq('world_id', w),
+      this.client.from('world_towers').select('slot, seat, owner, garrison, loss').eq('world_id', w)
+        .then(r => r.error ? this.client.from('world_towers').select('slot, seat, owner').eq('world_id', w) : r),   // sem o torre-pvp.sql: só os donos
       this.client.from('world_camps').select('slot, gen, dead_until').eq('world_id', w),
       this.client.from('world_targets').select('slot, seat, until').eq('world_id', w),
     ]);
     const locks = {};
     for (const r of l.data ?? []) locks[r.slot] = { seat: r.seat, until: Date.parse(r.until) };
     if (t.error || c.error) { console.warn('mundo compartilhado indisponível', t.error ?? c.error); this.sharedError = (t.error ?? c.error).message; return { seed: w, towers: {}, camps: {} }; }
-    const towers = {}, camps = {};
-    for (const r of t.data) if (r.owner) towers[r.slot] = r.seat;
+    const towers = {}, camps = {}, garrisons = {}, losses = {};
+    for (const r of t.data) if (r.owner) { towers[r.slot] = r.seat; if (r.garrison) garrisons[r.slot] = r.garrison; if (r.loss && Object.keys(r.loss).length) losses[r.slot] = r.loss; }
     for (const r of c.data) camps[r.slot] = { gen: r.gen, until: r.dead_until ? Date.parse(r.dead_until) : 0 };
-    return { seed: w, towers, camps, locks };
+    return { seed: w, towers, camps, locks, garrisons, losses };
   }
   /** canal ao vivo do mapa (Realtime broadcast): marchas, torres e acampamentos dos outros jogadores */
   joinChannel(handlers) {
@@ -157,6 +158,8 @@ export class Online {
       .on('broadcast', { event: 'camp' }, ({ payload }) => handlers.camp?.(payload.slot, payload.gen, payload.until))
       .on('broadcast', { event: 'lock' }, ({ payload }) => handlers.lock?.(payload.slot, payload.seat, payload.until))
       .on('broadcast', { event: 'unlock' }, ({ payload }) => handlers.unlock?.(payload.slot))
+      .on('broadcast', { event: 'garrison' }, ({ payload }) => handlers.garrison?.(payload.slot, payload.seat, payload.g))
+      .on('broadcast', { event: 'hit' }, ({ payload }) => handlers.hit?.(payload.slot, payload.d))
       .subscribe(st => { this.live = st === 'SUBSCRIBED'; });
     this.channel = ch;
     const seat = this.world.seat, send = (event, payload) => { if (this.live) ch.send({ type: 'broadcast', event, payload }).catch(() => {}); };
@@ -172,6 +175,25 @@ export class Online {
       unlockTarget: async slot => {
         await this.client.rpc('unlock_target', { w: this.world.id, s: slot });
         send('unlock', { slot });
+      },
+      /** sua guarnição numa torre (os outros veem e lutam contra ela) */
+      setGarrison: async (slot, g) => {
+        send('garrison', { slot, seat, g });
+        const { error } = await this.client.rpc('set_garrison', { w: this.world.id, s: slot, g });
+        if (error) console.warn('set_garrison', error.message);
+      },
+      /** baixas que você causou na guarnição de outro jogador */
+      hitGarrison: async (slot, d) => {
+        send('hit', { slot, d });
+        const { error } = await this.client.rpc('hit_garrison', { w: this.world.id, s: slot, d });
+        if (error) console.warn('hit_garrison', error.message);
+      },
+      /** tomar a torre de outro jogador (o servidor confere que o alvo está travado para você) */
+      conquerTower: async slot => {
+        const { data, error } = await this.client.rpc('conquer_tower', { w: this.world.id, s: slot });
+        if (error) console.warn('conquer_tower', error.message);
+        if (!error && data) send('tower', { slot, seat });
+        return !error && !!data;
       },
       claimTower: async slot => {
         const { data, error } = await this.client.rpc('claim_tower', { w: this.world.id, s: slot });

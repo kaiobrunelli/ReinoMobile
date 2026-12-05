@@ -1,11 +1,11 @@
 // Cena do MUNDO: mapa externo com o castelo do jogador e acampamentos inimigos.
 // As tropas marcham pelo mapa (A*) e o combate é automático. Saque entregue ao voltar.
-import { TILE, areaFlag, badgeOf, AREA_CRYSTAL, campDef, campName, campTint, CAMP_RESPAWN, AREA, TOWER, CRYSTAL, HERO, HERO_SKILLS, HEROES, DUNGEON, ARROW_TOWER, COLORS, UNITS, MILITARY, PLAYER, RES_COLOR, GEM_DROP, afterDefense, RAID } from './config.js';
+import { TILE, areaFlag, badgeOf, AREA_CRYSTAL, campDef, campName, campTint, CAMP_RESPAWN, AREA, TOWER, CRYSTAL, HERO, HERO_SKILLS, HEROES, DUNGEON, ARROW_TOWER, COLORS, UNITS, UNIT_SHEETS, MILITARY, PLAYER, RES_COLOR, GEM_DROP, afterDefense, RAID } from './config.js';
 import { A } from './assets.js';
 import { genWorld, HOME, HOMES, WORLD_SITES, setHomeSlot, hash } from './tilemap.js';
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 import { Pathfinder } from './pathfinding.js';
-import { Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Unit, Effect, FloatText, Arrow, dist } from './entities.js';
+import { Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Unit, Effect, FloatText, Arrow, dist, teamRing } from './entities.js';
 import { Animator } from './anim.js';
 
 import { pill } from './render.js';
@@ -22,10 +22,12 @@ class RivalCastle extends Building { draw(ctx) { this.drawImg(ctx, this.img, thi
 
 /** tropa de OUTRO jogador: só aparência (não luta, não é alvo); desliza até a última posição recebida */
 class GhostUnit extends Entity {
-  constructor(color, type, x, y) {
+  constructor(color, type, x, y, hd = '') {
     super(x, y);
-    const S = A.units[color] ?? A.units.red;
-    this.sheets = S[type] ?? S.warrior;
+    const S = A.units[color] ?? A.units.red, L = hd && HEROES[hd]?.look;
+    this.sheets = L ? (A.units[L.color]?.[L.type] ?? A.units.blue[L.type] ?? S.warrior) : (S[type] ?? A.units.blue[type] ?? S.warrior);
+    this.scale = L ? L.scale : UNIT_SHEETS[type]?.scale ?? 1;
+    this.ring = COLORS[color]?.color ?? '#ff5d5d'; this.hd = hd;
     this.anim = new Animator(this.sheets.idle, { offset: Math.random() });
     this.tx = x; this.ty = y; this.flip = false; this.atk = false;
     this.vx = 0; this.vy = 0; this.at = performance.now();   // último pacote: posição, velocidade estimada e hora
@@ -53,7 +55,7 @@ class GhostUnit extends Entity {
     const fx = Math.abs(this.vx) > 10 ? this.vx : dx;
     if (Math.abs(fx) > 3) this.flip = fx < 0;
   }
-  draw(ctx) { this.anim.draw(ctx, this.x, this.y, { flip: this.flip }); }
+  draw(ctx) { teamRing(ctx, this.x, this.y, this.ring, this.scale); this.anim.draw(ctx, this.x, this.y, { flip: this.flip, scale: this.scale }); }
 }
 /** número estável de um acampamento ('C3', 'D3', 'T12') para o sorteio igual em todos os jogadores */
 const slotCode = s => (s.charCodeAt(0) * 1000) + (parseInt(s.slice(1), 10) || 0);
@@ -120,9 +122,13 @@ export class WorldScene {
     this.towerSeat = {};   // torre → canto do OUTRO jogador que é dono dela
     this.locks = { ...(sh?.locks ?? {}) };   // alvo → { seat, until(ms) } de quem está atacando
     this.myLocks = new Set();                 // alvos que EU travei
+    this.rivalGar = {};      // torre de outro jogador → { n: {tipo: qtd}, lv: {tipo: nível} }
+    this.pendingHits = {};   // baixas que você causou na guarnição de outro jogador (vão para o servidor)
+    this.garSent = {};       // última guarnição sua publicada por torre
+    this.lostAway = [];      // torres suas tomadas enquanto você estava fora
     if (sh) {
       for (const k of Object.keys(state.towers)) if (sh.towers[k] !== this.slot) delete state.towers[k];
-      for (const [k, seat] of Object.entries(sh.towers)) { if (seat === this.slot) state.towers[k] = true; else this.towerSeat[k] = seat; }
+      for (const [k, seat] of Object.entries(sh.towers)) { if (seat === this.slot) state.towers[k] = true; else { this.towerSeat[k] = seat; this.rivalGar[k] = sh.garrisons?.[k] ?? {}; } }
       state.camps = {};
       for (const [k, v] of Object.entries(sh.camps)) if (v.until > Date.now()) state.camps[k] = { deadUntil: this.wallToNow(v.until) };
     }
@@ -137,7 +143,13 @@ export class WorldScene {
     // guarnições salvas: já aparecem nas torres (torre perdida ou de outro mapa: as tropas voltam para a vila)
     for (const [slot, g] of Object.entries(state.garrison)) {
       const c = this.camps.find(k => k.slot === slot);
-      if (!c || !state.towers[slot]) { for (const [t, n] of Object.entries(g)) state.army[t] = (state.army[t] ?? 0) + n; delete state.garrison[slot]; continue; }
+      if (!c || !state.towers[slot]) {
+        const lost = sh && sh.towers[slot] != null && sh.towers[slot] !== this.slot;   // outro jogador tomou: a guarnição caiu lutando
+        if (lost) this.lostAway.push({ slot, by: sh.towers[slot] }); else for (const [t, n] of Object.entries(g)) state.army[t] = (state.army[t] ?? 0) + n;
+        delete state.garrison[slot]; continue;
+      }
+      for (const [t, n] of Object.entries(sh?.losses?.[slot] ?? {})) { if (g[t]) g[t] = Math.max(0, g[t] - n); if (!g[t]) delete g[t]; }   // baixas enquanto estava fora
+      if (!Object.keys(g).length) { delete state.garrison[slot]; continue; }
       for (const [t, n] of Object.entries(g)) for (let k = 0; k < n; k++) { const u = this.spawnGuard(c, t, null); u.x = u.post.x; u.y = u.post.y; }
     }
     this.syncAreas(true);
@@ -289,7 +301,12 @@ export class WorldScene {
     for (const g of c.guards) if (g.alive) { g.alive = false; this.effect('dust2', g.x, g.y - 20, { scale: 1.5 }); }
     c.building = null; c.guards = [];
     st.towers[c.slot] = true; delete st.camps[c.slot];
-    this.net?.claimTower(c.slot);
+    const from = this.towerSeat[c.slot];
+    if (from != null) {   // era de outro jogador
+      delete this.towerSeat[c.slot]; delete this.rivalGar[c.slot]; c.rivalTower = null;
+      this.net?.conquerTower(c.slot);
+      setTimeout(() => this.hooks.notice(`⚔ Torre tomada de ${this.seatName(from)}!`, 'gold', 4500), 600);
+    } else this.net?.claimTower(c.slot);
     st.nextRaid = Math.max(st.nextRaid ?? 0, st.now + RAID.first);   // os vizinhos reagem
     setTimeout(() => { this.syncTower(c); this.float('Torre capturada!', b.x, b.y - 140, '#8fd0ff', 30); }, 480);
     st.stats.victories++;
@@ -324,6 +341,23 @@ export class WorldScene {
     for (const s of want) if (!this.myLocks.has(s)) { this.myLocks.add(s); this.net.lockTarget(s).then(ok => { if (ok === false) this.lostLock(s); }); }
     for (const s of [...this.myLocks]) if (!want.has(s)) { this.myLocks.delete(s); this.net.unlockTarget(s); }
   }
+  /** publica a guarnição das suas torres quando muda e manda as baixas causadas nas dos outros */
+  syncGarrisons() {
+    const st = this.state;
+    for (const slot of Object.keys(st.towers)) {
+      const n = { ...(st.garrison[slot] ?? {}) }; delete n.hero;
+      const key = JSON.stringify(n);
+      if (this.garSent[slot] === key) continue;
+      this.garSent[slot] = key;
+      this.net.setGarrison(slot, { n, lv: Object.fromEntries(Object.keys(n).map(t => [t, st.unitLevel[t] ?? 1])) });
+    }
+    for (const [slot, d] of Object.entries(this.pendingHits)) this.net.hitGarrison(slot, d);
+    this.pendingHits = {};
+    if (this.lostAway.length) {
+      for (const L of this.lostAway) { const c = this.camps.find(k => k.slot === L.slot); this.hooks.notice(`⚔ Enquanto você estava fora, ${this.seatName(L.by)} tomou sua torre em ${c ? this.areas[c.region].name : 'um território'}. A guarda caiu.`, 'red', 7000); }
+      this.lostAway = [];
+    }
+  }
   /** hora real (ms) → relógio do jogo */
   wallToNow(ms) { return this.state.now + (ms - Date.now()) / 1000; }
   /** tira um acampamento do mapa sem recompensa (outro jogador destruiu) */
@@ -340,11 +374,69 @@ export class WorldScene {
     for (const m of this.marches) if (m.camp === c && m.phase === 'go') { this.recall(m); n++; }
     if (n) this.hooks.notice(why, 'red', 4500);
   }
-  /** torre de outro jogador: na cor dele, não dá para atacar (ataques entre jogadores: próxima fase) */
+  /** torre de outro jogador: prédio na cor dele com a guarnição que ele mandou · dá para atacar e tomar */
   makeRivalTower(c) {
-    if (c.rivalTower?.alive) return;
-    const color = RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red';
-    c.rivalTower = this.add(new Building({ x: c.x, y: c.y, fw: c.def.fw, fh: c.def.fh, baseY: 226, team: color, img: A.buildings[color].Tower }));
+    if (c.rivalTower?.alive) return this.syncRivalGuards(c);
+    const color = RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red', d = c.def;
+    const b = this.add(new Castle({ x: c.x, y: c.y, fw: d.fw, fh: d.fh, baseY: 226, team: color, img: A.buildings[color].Tower }, TOWER.ownHp(c.level), 60));
+    b.camp = c; c.building = c.rivalTower = b; c.guards = [];
+    this.syncRivalGuards(c);
+  }
+  /** deixa os guardas da torre do rival iguais à guarnição publicada por ele */
+  syncRivalGuards(c) {
+    const b = c.rivalTower; if (!b?.alive) return;
+    const G = this.rivalGar[c.slot] ?? {}, want = G.n ?? {}, color = RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red', f = b.front;
+    c.guards = c.guards.filter(u => u.alive);
+    const have = {}; for (const u of c.guards) have[u.type] = (have[u.type] ?? 0) + 1;
+    for (const t of new Set([...Object.keys(have), ...Object.keys(want)])) {
+      if (t === 'hero' || !UNITS[t]) continue;
+      for (let k = have[t] ?? 0; k > (want[t] ?? 0); k--) { const u = c.guards.find(x => x.type === t && x.alive); if (u) { u.alive = false; if (this.ready) this.effect('dust2', u.x, u.y - 20, { scale: 1.4 }); } }
+      for (let k = have[t] ?? 0; k < (want[t] ?? 0); k++) {
+        const i = c.guards.length, post = { x: f.x - 110 + (i % 5) * 52, y: f.y + 30 + Math.floor(i / 5) * 40 };
+        if (!this.walkableAt(post.x, post.y)) { post.x = f.x + (Math.random() - .5) * 60; post.y = f.y + 30; }
+        const u = this.add(new Unit(color, t, post.x, post.y, G.lv?.[t] ?? 1));
+        u.side = 'enemy'; u.camp = c; u.post = post; u.rivalOf = c; u.ring = COLORS[color]?.color;
+        u.guardPose = t !== 'archer' && Math.random() < .5; u.flip = Math.random() < .5;
+        c.guards.push(u);
+      }
+    }
+    c.guards = c.guards.filter(u => u.alive);
+  }
+  /** dono da torre mudou a guarnição */
+  remoteGarrison(slot, seat, g) {
+    if (this.towerSeat[slot] !== seat) return;
+    const c = this.camps.find(k => k.slot === slot);
+    // no meio do seu ataque, a notícia do dono pode chegar atrasada: só aceita baixas (não ressuscita quem você já derrubou)
+    if (c && this.marches.some(m => m.camp === c && m.phase === 'go')) {
+      const cur = this.rivalGar[slot]?.n ?? {}, n = {};
+      for (const [t, v] of Object.entries(g?.n ?? {})) n[t] = Math.min(v, cur[t] ?? 0);
+      g = { ...g, n };
+    }
+    this.rivalGar[slot] = g ?? {};
+    if (c) this.syncRivalGuards(c);
+  }
+  /** outro jogador matou tropas de uma guarnição (sua ou de um terceiro) */
+  remoteHit(slot, d) {
+    const c = this.camps.find(k => k.slot === slot); if (!c) return;
+    for (const [t, n] of Object.entries(d ?? {})) {
+      if (this.state.towers[slot]) {   // sua torre: suas tropas de guarda caem
+        for (let k = 0; k < n; k++) { const u = this.guardsOf(c).find(x => x.type === t); if (u) this.kill(u); else { const g = this.state.garrison[slot]; if (g?.[t]) { g[t]--; if (!g[t]) delete g[t]; } } }
+        if (this.state.garrison[slot] && !this.state.garrisonOf(slot)) delete this.state.garrison[slot];
+      } else {
+        const G = this.rivalGar[slot]; if (G?.n?.[t]) G.n[t] = Math.max(0, G.n[t] - n);
+        this.syncRivalGuards(c);
+      }
+    }
+  }
+  /** sua torre foi tomada por outro jogador (ao vivo) */
+  loseTowerTo(c, seat) {
+    const st = this.state, h = c.tower, a = this.areas[c.region];
+    delete st.towers[c.slot];
+    if (h) { for (let i = 0; i < 5; i++) this.effect(i % 2 ? 'explosion1' : 'explosion2', h.x + (Math.random() - .5) * 100, h.y - Math.random() * 90, { scale: .9, sortBias: 200 }); h.alive = false; c.tower = null; }
+    this.recallGarrison(c, true);   // quem sobrou da guarda volta para a vila
+    delete this.garSent[c.slot];
+    this.hooks.battleEnd?.();
+    this.hooks.notice(`⚔ Sua torre em ${a.name} foi tomada por ${this.seatName(seat)}! Mande tropas para retomar`, 'red', 7000);
   }
   seatName(seat) { const r = this.rivals.find(x => x.slot === seat); return r?.b.who ? `${r.b.who.crest ?? '👤'} ${r.b.who.username}` : 'outro jogador'; }
   /** outro jogador destruiu um acampamento */
@@ -361,9 +453,10 @@ export class WorldScene {
   remoteTower(slot, seat) {
     const c = this.camps.find(k => k.slot === slot);
     if (!c || c.kind !== 'tower' || seat === this.slot || this.towerSeat[slot] === seat) return;
+    if (this.state.towers[slot]) this.loseTowerTo(c, seat);
     if (c.building) this.removeCamp(c);
-    this.towerSeat[slot] = seat;
-    if (c.rivalTower) { c.rivalTower.alive = false; c.rivalTower = null; }
+    this.towerSeat[slot] = seat; this.rivalGar[slot] = {};   // dono novo, guarnição vazia
+    c.rivalTower = null;
     this.makeRivalTower(c);
     this.abortMarchesTo(c, `A torre foi conquistada por ${this.seatName(seat)}: suas tropas estão voltando`);
     this.syncAreas();
@@ -377,9 +470,9 @@ export class WorldScene {
       if (!g) { g = { seat, units: [] }; this.ghosts.set(key, g); }
       g.seen = now;
       while (g.units.length > s.u.length) g.units.pop().alive = false;
-      s.u.forEach(([type, x, y, atk], i) => {
+      s.u.forEach(([type, x, y, atk, hd = ''], i) => {
         let u = g.units[i];
-        if (!u || u.type !== type) { if (u) u.alive = false; u = g.units[i] = this.add(new GhostUnit(color, type, x, y)); u.type = type; }
+        if (!u || u.type !== type || u.hd !== hd) { if (u) u.alive = false; u = g.units[i] = this.add(new GhostUnit(color, type, x, y, hd)); u.type = type; }
         u.fix(x, y, !!atk);
       });
     }
@@ -390,7 +483,12 @@ export class WorldScene {
   /** pacote das suas marchas para os outros jogadores */
   squadPacket() {
     const r = v => Math.round(v);
-    return this.marches.map(m => ({ id: Math.round(m.id % 1e9), u: m.units.filter(u => u.alive).map(u => [u.type, r(u.x), r(u.y), u.state === 'attack' ? 1 : 0]) })).filter(s => s.u.length);
+    const hd = u => (u.heroId && this.state.heroById(u.heroId)?.def) || '';
+    return this.marches.map(m => ({ id: Math.round(m.id % 1e9), u: m.units.filter(u => u.alive).map(u => {
+      const e = [u.type, r(u.x), r(u.y), u.state === 'attack' ? 1 : 0], h = u.type === 'hero' ? hd(u) : '';
+      if (h) e.push(h);
+      return e;
+    }) })).filter(s => s.u.length);
   }
   /* ---------- guarnição das torres ---------- */
   /** posto de vigia da i-ésima tropa (em fileiras na frente da torre) */
@@ -520,7 +618,9 @@ export class WorldScene {
       dead: !c.building, respawn: Math.max(0, Math.ceil(c.deadUntil - this.state.now)),
       hp: c.building ? c.building.hp / c.building.maxHp : 0, ulv: c.def.ulv,
       attacking: this.marches.some(m => m.camp === c && m.phase === 'go'),
-      power: Object.entries(c.def.guards).reduce((s, [t, n]) => s + n * UNITS[t].hp * (c.def.ulv > 1 ? 1.4 : 1), 0),
+      power: c.rivalTower && c.building === c.rivalTower ? c.guards.filter(u => u.alive).reduce((s, u) => s + u.maxHp, 0) + c.building.maxHp / 2
+        : Object.entries(c.def.guards).reduce((s, [t, n]) => s + n * UNITS[t].hp * (c.def.ulv > 1 ? 1.4 : 1), 0),
+      rival: c.rivalTower && c.building === c.rivalTower ? this.seatName(this.towerSeat[c.slot]) : null,
     };
   }
 
@@ -830,6 +930,7 @@ export class WorldScene {
       this.hooks.notice(`${name} foi ferido e voltou para a vila: ${Math.floor(s / 60)} min de recuperação (o Mosteiro encurta)`, 'red', 6000);
       return;
     }
+    if (u.rivalOf) { const p = (this.pendingHits[u.rivalOf.slot] ??= {}); p[u.type] = (p[u.type] ?? 0) + 1; const G = this.rivalGar[u.rivalOf.slot]; if (G?.n?.[u.type]) G.n[u.type]--; }
     if (u.station) { const g = this.state.garrison[u.station.slot]; if (g?.[u.type]) { g[u.type]--; if (!this.state.garrisonOf(u.station.slot)) delete this.state.garrison[u.station.slot]; } }
     else if (u.side === 'player') this.state.away[u.type] = Math.max(0, (this.state.away[u.type] ?? 0) - 1);
   }
@@ -864,6 +965,7 @@ export class WorldScene {
       this.netT = pk.length ? 1 / 3 : .5;
       if (pk.length || this.sentSquads) this.net.sendSquads(pk);
       this.syncLocks();
+      this.syncGarrisons();
       this.sentSquads = pk.length > 0;
       const now = performance.now();
       for (const [k, g] of this.ghosts) if (now - g.seen > 4000) { for (const u of g.units) u.alive = false; this.ghosts.delete(k); }
@@ -1090,15 +1192,18 @@ export class WorldScene {
         if (h && h.hp < h.maxHp) this.hpBar(ctx, h.x, top + 4, 90, h.hp / h.maxHp);
         if (raid) pill(ctx, '⚔ Sob ataque!', p.x, top - 46 - Math.abs(Math.sin(t * 4)) * 4, { size: 16, bg: 'rgba(150,30,30,.92)', border: '#ff8a7a' });
         if (g) pill(ctx, `🛡 ${g}`, p.x + 90, top - 16, { size: 15, border: '#9fd0ff', bg: 'rgba(29,79,143,.9)' });
+      } else if (c.rivalTower && c.building === c.rivalTower) {
+        const b = c.rivalTower, seat = this.towerSeat[c.slot], color = RIVAL_COLORS[seat], top = b.y - b.baseY + 10, g = c.guards.filter(u => u.alive).length;
+        if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, 100, b.hp / b.maxHp);
+        pill(ctx, `🏰 ${this.seatName(seat)}${g ? ` · 🛡 ${g}` : ''}`, b.x, top - 24, { size: 15, border: COLORS[color]?.color, bg: 'rgba(90,24,20,.9)' });
+        const ls = this.lockedBy(c);
+        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[RIVAL_COLORS[ls]]?.color, bg: 'rgba(90,24,20,.9)' });
       } else if (c.building) {
         const b = c.building, top = b.y - b.baseY + 10;
         if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, Math.min(160, b.radius * 1.2), b.hp / b.maxHp);
         pill(ctx, c.kind === 'tower' ? `🏰 Torre Nv ${c.level}` : c.def.monster ? `💀 Nv ${c.level}` : `⚔ Nv ${c.level}`, b.x, top - 24, { size: 16, border: c.kind === 'tower' ? '#ffd84a' : campTint(c) });
         const ls = this.lockedBy(c);
         if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[RIVAL_COLORS[ls]]?.color, bg: 'rgba(90,24,20,.9)' });
-      } else if (c.rivalTower) {
-        const b = c.rivalTower, color = RIVAL_COLORS[this.towerSeat[c.slot]];
-        pill(ctx, `🏰 ${this.seatName(this.towerSeat[c.slot])}`, b.x, b.y - 236, { size: 15, border: COLORS[color]?.color, bg: 'rgba(90,24,20,.9)' });
       } else if (c.kind === 'tower') {
         const s = Math.max(0, Math.ceil(c.deadUntil - this.state.now));
         ctx.fillStyle = 'rgba(43,29,19,.35)'; ctx.beginPath(); ctx.ellipse(p.x, p.y - 10, 70, 22, 0, 0, 7); ctx.fill();

@@ -79,6 +79,12 @@ No Supabase: **SQL Editor → New query** → cole `server/supabase/travar-alvo.
 Quem manda tropas para uma torre ou acampamento trava esse alvo: os outros jogadores não conseguem atacá-lo
 até a batalha acabar (ou 15 minutos, se o atacante sair do jogo).
 
+## 8. Atacar a torre de outro jogador
+
+No Supabase: **SQL Editor → New query** → cole `server/supabase/torre-pvp.sql` → **Run** (uma vez, depois do passo 7).
+Cada dono publica a guarnição das suas torres. Quem ataca vê essas tropas (na cor do dono), luta contra elas e, se derrubar
+a torre, ela passa a ser dele. As tropas derrubadas somem também para o dono — mesmo que ele esteja fora do jogo.
+
 ---
 
 ## O que cada arquivo faz

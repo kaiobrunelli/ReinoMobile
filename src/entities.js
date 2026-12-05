@@ -222,6 +222,11 @@ export class MagicBolt extends Entity {
   }
 }
 
+/** anel colorido no pé: mostra de qual jogador é a tropa */
+export function teamRing(ctx, x, y, color, s = 1) {
+  ctx.save(); ctx.globalAlpha = .6; ctx.strokeStyle = color; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(x, y + 2, 24 * s, 8 * s, 0, 0, 7); ctx.stroke(); ctx.restore();
+}
 /* ---------------- unidades ----------------
    O "mundo" que a unidade recebe precisa ter: pf, toTile, walkableAt, landAt,
    nearestEnemy, mostInjuredAlly, siegeTarget, rallyPoint, damage, heal, effect, add */
@@ -232,7 +237,7 @@ export class Unit extends Entity {
     this.stats = unitStats(type, level, bonus);   // bonus = árvore de habilidades (só tropas do jogador)
     this.scale = UNIT_SHEETS[type]?.scale ?? 1;   // ex.: Cavaleiro de Aço é 20% maior
     this.hp = this.maxHp = this.stats.hp;
-    this.sheets = A.units[team][type];
+    this.sheets = A.units[team]?.[type] ?? A.units.blue[type];   // Cavaleiro/Mago/Herói só têm arte azul
     this.anim = new Animator(this.sheets.idle, { offset: Math.random() });
     this.flip = team !== 'blue';
     this.path = []; this.goal = null; this.repath = 0;
@@ -380,6 +385,7 @@ export class Unit extends Entity {
   }
 
   draw(ctx) {
+    if (this.ring) teamRing(ctx, this.x, this.y, this.ring, this.scale);
     if (this.flash > 0) { ctx.save(); ctx.filter = 'brightness(2.2) saturate(.4)'; }
     this.anim.draw(ctx, this.x, this.y, { flip: this.flip, alpha: this.fade ?? 1, scale: this.scale });
     if (this.flash > 0) ctx.restore();
