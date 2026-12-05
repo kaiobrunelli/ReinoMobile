@@ -4,6 +4,27 @@ import { A } from './assets.js';
 import { Animator, drawFrame } from './anim.js';
 import { hash } from './tilemap.js';
 
+/** cópia de uma imagem com um filtro aplicado, feita uma vez e guardada (ctx.filter em cada desenho é caro) */
+const TINT = new WeakMap();
+export function tinted(img, filter) {
+  if (!img?.width) return img;
+  let m = TINT.get(img); if (!m) TINT.set(img, m = {});
+  if (!m[filter]) {
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.filter = filter; g.drawImage(img, 0, 0);
+    m[filter] = c;
+  }
+  return m[filter];
+}
+const FLASH = new WeakMap();
+/** a mesma folha de animação, só que clareada (tropa levando dano) */
+function flashSheet(s) {
+  if (!s?.img?.width) return s;
+  let b = FLASH.get(s);
+  if (!b) FLASH.set(s, b = { ...s, img: tinted(s.img, 'brightness(2.2) saturate(.4)') });
+  return b;
+}
+
 let NEXT_ID = 1;
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const tileCenter = (tx, ty) => ({ x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2 + 10 });
@@ -118,8 +139,7 @@ export class Castle extends Building {
   damage(n) { this.hp = Math.max(0, this.hp - n); this.hitFlash = .1; }
   update(dt) { for (const f of this.fireSpots) f.anim.update(dt); this.hitFlash = Math.max(0, this.hitFlash - dt); }
   draw(ctx) {
-    if (this.hitFlash > 0) { ctx.save(); ctx.filter = 'brightness(1.6)'; this.drawImg(ctx); ctx.restore(); }
-    else this.drawImg(ctx);
+    this.drawImg(ctx, this.hitFlash > 0 ? tinted(this.img, 'brightness(1.6)') : this.img);
     const lost = 1 - this.hp / this.maxHp;
     const n = Math.min(this.fireSpots.length, Math.floor(lost * this.fireSpots.length * 1.15));
     for (let i = 0; i < n; i++) { const f = this.fireSpots[i]; f.anim.draw(ctx, this.x + f.ox, this.y + f.oy, { scale: 1.1 }); }
@@ -387,8 +407,6 @@ export class Unit extends Entity {
   draw(ctx) {
     if (this.hidden) return;
     if (this.ring) teamRing(ctx, this.x, this.y, this.ring, this.scale);
-    if (this.flash > 0) { ctx.save(); ctx.filter = 'brightness(2.2) saturate(.4)'; }
-    this.anim.draw(ctx, this.x, this.y, { flip: this.flip, alpha: this.fade ?? 1, scale: this.scale });
-    if (this.flash > 0) ctx.restore();
+    drawFrame(ctx, this.flash > 0 ? flashSheet(this.anim.sheet) : this.anim.sheet, this.anim.frame, this.x, this.y, { flip: this.flip, alpha: this.fade ?? 1, scale: this.scale });
   }
 }

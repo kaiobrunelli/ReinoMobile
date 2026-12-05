@@ -9,7 +9,7 @@ import { HUD, levelInfo } from './ui.js';
 import { Online } from './online.js';
 import { AuthUI } from './auth.js';
 import { BattleSound, Music, ClickSound, AmbientLoop, SAW_SRC, CHOP_SRC, MINE_SRC, MARCH_SRC, OneShot, HOVER_SRC, DONE_SRC } from './sound.js';
-import { BUILDINGS, UNITS, SKILLS, RTS_ENABLED, TILE, RES_NAME, MYTHIC } from './config.js';
+import { BUILDINGS, UNITS, SKILLS, RTS_ENABLED, TILE, RES_NAME, MYTHIC, MISSIONS } from './config.js';
 
 const $ = s => document.querySelector(s);
 const canvas = $('#game');
@@ -34,6 +34,9 @@ const game = {
     }
     if (type === 'trained') game.hud.notice(`${UNITS[p.type].label} pronto!`);
     if (type === 'areaPay') game.hud.notice(`🏳 ${p.name}: ${Object.entries(p.paid).map(([r, v]) => `+${Math.round(v)} ${RES_NAME[r].toLowerCase()}`).join(' · ')}${p.gem ? ` · 💎 ${p.gems > 1 ? p.gems + '× ' : ''}${MYTHIC[p.gem].name}!` : ''}`, 'gold', p.gem ? 6000 : 3500);
+    if (type === 'areaPay' && p.gem) game.state.notify('gem_shield', `${p.name} rendeu um ${MYTHIC[p.gem].name}!`, 'gold');
+    if (type === 'missionDone') { game.doneSfx?.play(); game.hud.notice(`✅ Missão concluída: ${MISSIONS[p.id].name}. Resgate em Missões`, 'gold', 4500); }
+    if (type === 'note') game.hud.bumpNotes?.();
     if (type === 'mineBuilt') { game.doneSfx?.play(); game.hud.notice('Mina construída! O ouro cai direto no seu estoque', 'gold', 4000); }
     if (type === 'learned') game.hud.notice(`${SKILLS[p.id].name} nível ${p.level}: ${SKILLS[p.id].txt(p.level)}`, 'gold');
     if (type === 'heroLevel') { game.doneSfx?.play(); game.hud.notice(`⭐ Herói subiu para o Nv ${p.lv}! +1 ponto de talento · Liderança ${p.lead} tropas`, 'gold', 5000); }
@@ -151,6 +154,8 @@ addEventListener('keydown', e => {
   if (game.mode === 'village' && k === 'b') game.hud.openShop();
   if (game.mode === 'village' && k === 'u') game.hud.openUpgrades();
   if (k === 'h') game.hud.openSkills();
+  if (k === 'e') game.hud.openHero();
+  if (k === 'q') game.hud.openQuests();
   if (k === 'enter' && game.village.placing) game.confirmPlacing();
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));

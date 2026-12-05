@@ -783,3 +783,25 @@ export const STABLE_XP = [0, .10, .20];
 export const MYTH_DISCOUNT = [0, .15, .30];
 /* mostrar as tropas passeando dentro da vila (desligado: a vila fica só com prédios e trabalhadores) */
 export const SHOW_TROOPS_IN_VILLAGE = false;
+
+/* ---------------- missões diárias ----------------
+   5 por dia, sorteadas pela data (todo mundo do mesmo canto tem as mesmas). goal = [castelo Nv 1, Nv 2+]
+   recompensa cresce 50% por nível do Castelo (gemas e selos não) · baú do dia quando todas forem resgatadas */
+export const QIC = n => `assets/ui/quest/${n}.png`;
+export const MISSIONS = {
+  collect:  { icon: 'loot_bag',       name: 'Coletor do reino',    txt: n => `Colete os recursos dos prédios ${n} vezes`,          goal: [5, 8], reward: { gold: 250, wood: 200 } },
+  train:    { icon: 'target',         name: 'Recrutamento',        txt: n => `Treine ${n} tropas`,                                goal: [6, 10], reward: { meat: 250, gold: 150 } },
+  win:      { icon: 'swords_shield',  name: 'Campanha',            txt: n => `Vença ${n} batalhas no Mundo`,                       goal: [2, 4], reward: { gold: 350, gems: 1 } },
+  monster:  { icon: 'skull_horns',    name: 'Caça aos monstros',   txt: n => `Destrua ${n} covil${n > 1 ? 's' : ''} de monstros`, goal: [1, 2], reward: { gold: 200, bone: 2, hide: 2 } },
+  tower:    { icon: 'flag_x',         name: 'Bandeira no mapa',    txt: n => `Capture ${n} torre${n > 1 ? 's' : ''}`,             goal: [1, 1], reward: { gold: 450, gems: 1 } },
+  build:    { icon: 'pick_hammer',    name: 'Mestre de obras',     txt: n => `Termine ${n} obra${n > 1 ? 's' : ''} (construir ou melhorar)`, goal: [1, 2], reward: { wood: 350, gold: 100 } },
+  craft:    { icon: 'anvil',          name: 'Bigorna quente',      txt: n => `Produza ${n} itens na Ferraria`,                     goal: [3, 6], reward: { iron: 6, gold: 150 }, needs: 'forge' },
+  crystal:  { icon: 'orb',            name: 'Caçador de cristais', txt: n => `Colete ${n} cristal${n > 1 ? 'is' : ''} no Mundo`,   goal: [1, 3], reward: { gold: 200, arcane: 1 } },
+  research: { icon: 'book_wings',     name: 'Estudos de guerra',   txt: n => `Termine ${n} melhoria de tropa`,                     goal: [1, 1], reward: { gold: 300 } },
+  learn:    { icon: 'star_shield',    name: 'Sabedoria',           txt: n => `Aprenda ${n} nível na árvore de habilidades`,         goal: [1, 2], reward: { meat: 250, gold: 150 } },
+  hero:     { icon: 'helmet_wings',   name: 'À frente das tropas', txt: n => `Mande um herói liderar ${n} ataque${n > 1 ? 's' : ''}`, goal: [1, 2], reward: { gold: 250, seal: 1 } },
+  guard:    { icon: 'lion_shield',    name: 'Sentinelas',          txt: n => `Mande ${n} tropas de guarda para suas torres`,        goal: [3, 5], reward: { meat: 200, wood: 200 }, castle: 2 },
+  income:   { icon: 'chest_treasure', name: 'Senhor das terras',   txt: n => `Receba a renda de um território ${n} vez${n > 1 ? 'es' : ''}`, goal: [1, 2], reward: { gold: 300 }, castle: 2 },
+  dungeon:  { icon: 'portal',         name: 'Masmorra',            txt: n => `Faça ${n} expedição na Masmorra`,                    goal: [1, 1], reward: { gold: 300, gems: 1 }, castle: 2 },
+};
+export const DAILY = { count: 5, chest: { gold: 600, meat: 300, gems: 2, seal: 1 }, chestIcon: 'crown_pillow' };

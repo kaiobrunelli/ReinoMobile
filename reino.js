@@ -789,7 +789,29 @@ const STABLE_XP = [0, .10, .20];
 const MYTH_DISCOUNT = [0, .15, .30];
 /* mostrar as tropas passeando dentro da vila (desligado: a vila fica só com prédios e trabalhadores) */
 const SHOW_TROOPS_IN_VILLAGE = false;
-return { TILE, packUrl, ICON, RES_ICON, RES_NAME, RES_COLOR, UIC, RES_UIC, resIcon, COLORS, PLAYER, UNIT_SHEETS, trainTimeOf, queueMaxOf, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNITS, MILITARY, LEVEL_MULT, UNIT_UPGRADE_COST, SKILL_SHEETS, SKILL_BRANCHES, SKILLS, GEM_DROP, HEAVY, skillBonus, unitStats, afterDefense, BUILDINGS, PROD_BONUS, SHOP_ORDER, RECIPES, CRAFT_QUEUE, IRON_PRICE, recipeCost, START, VILLAGE_MAP, VILLAGE_SHIFT, CAMPS, MONSTER_CAMPS, campDef, campName, campTint, campImgUrl, CAMP_RESPAWN, WORLD_VERSION, AREA_FLAGS, AREA_BADGE, badgeOf, badgeUrl, areaFlag, AREA, TOWERS, TOWER, RAID, CRYSTAL, BUILD_PERKS, PERK_LABEL, buildPerks, HERO, HERO_TREES, HERO_TALENTS, talentPerks, mergePerks, talentText, HERO_SKILLS, ASCEND, MATERIALS, GEAR_SLOTS, GEAR, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, socketsOf, gearIcon, gearText, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, RARITY, RARITY_ORDER, HEROES, HERO_TRAITS, TAVERN, RTS_ENABLED, HERO_TIPS, ARROW_TOWER, ONLINE, PLAYER_CRESTS, STABLE_XP, MYTH_DISCOUNT, SHOW_TROOPS_IN_VILLAGE };
+
+/* ---------------- missões diárias ----------------
+   5 por dia, sorteadas pela data (todo mundo do mesmo canto tem as mesmas). goal = [castelo Nv 1, Nv 2+]
+   recompensa cresce 50% por nível do Castelo (gemas e selos não) · baú do dia quando todas forem resgatadas */
+const QIC = n => `assets/ui/quest/${n}.png`;
+const MISSIONS = {
+  collect:  { icon: 'loot_bag',       name: 'Coletor do reino',    txt: n => `Colete os recursos dos prédios ${n} vezes`,          goal: [5, 8], reward: { gold: 250, wood: 200 } },
+  train:    { icon: 'target',         name: 'Recrutamento',        txt: n => `Treine ${n} tropas`,                                goal: [6, 10], reward: { meat: 250, gold: 150 } },
+  win:      { icon: 'swords_shield',  name: 'Campanha',            txt: n => `Vença ${n} batalhas no Mundo`,                       goal: [2, 4], reward: { gold: 350, gems: 1 } },
+  monster:  { icon: 'skull_horns',    name: 'Caça aos monstros',   txt: n => `Destrua ${n} covil${n > 1 ? 's' : ''} de monstros`, goal: [1, 2], reward: { gold: 200, bone: 2, hide: 2 } },
+  tower:    { icon: 'flag_x',         name: 'Bandeira no mapa',    txt: n => `Capture ${n} torre${n > 1 ? 's' : ''}`,             goal: [1, 1], reward: { gold: 450, gems: 1 } },
+  build:    { icon: 'pick_hammer',    name: 'Mestre de obras',     txt: n => `Termine ${n} obra${n > 1 ? 's' : ''} (construir ou melhorar)`, goal: [1, 2], reward: { wood: 350, gold: 100 } },
+  craft:    { icon: 'anvil',          name: 'Bigorna quente',      txt: n => `Produza ${n} itens na Ferraria`,                     goal: [3, 6], reward: { iron: 6, gold: 150 }, needs: 'forge' },
+  crystal:  { icon: 'orb',            name: 'Caçador de cristais', txt: n => `Colete ${n} cristal${n > 1 ? 'is' : ''} no Mundo`,   goal: [1, 3], reward: { gold: 200, arcane: 1 } },
+  research: { icon: 'book_wings',     name: 'Estudos de guerra',   txt: n => `Termine ${n} melhoria de tropa`,                     goal: [1, 1], reward: { gold: 300 } },
+  learn:    { icon: 'star_shield',    name: 'Sabedoria',           txt: n => `Aprenda ${n} nível na árvore de habilidades`,         goal: [1, 2], reward: { meat: 250, gold: 150 } },
+  hero:     { icon: 'helmet_wings',   name: 'À frente das tropas', txt: n => `Mande um herói liderar ${n} ataque${n > 1 ? 's' : ''}`, goal: [1, 2], reward: { gold: 250, seal: 1 } },
+  guard:    { icon: 'lion_shield',    name: 'Sentinelas',          txt: n => `Mande ${n} tropas de guarda para suas torres`,        goal: [3, 5], reward: { meat: 200, wood: 200 }, castle: 2 },
+  income:   { icon: 'chest_treasure', name: 'Senhor das terras',   txt: n => `Receba a renda de um território ${n} vez${n > 1 ? 'es' : ''}`, goal: [1, 2], reward: { gold: 300 }, castle: 2 },
+  dungeon:  { icon: 'portal',         name: 'Masmorra',            txt: n => `Faça ${n} expedição na Masmorra`,                    goal: [1, 1], reward: { gold: 300, gems: 1 }, castle: 2 },
+};
+const DAILY = { count: 5, chest: { gold: 600, meat: 300, gems: 2, seal: 1 }, chestIcon: 'crown_pillow' };
+return { TILE, packUrl, ICON, RES_ICON, RES_NAME, RES_COLOR, UIC, RES_UIC, resIcon, COLORS, PLAYER, UNIT_SHEETS, trainTimeOf, queueMaxOf, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNITS, MILITARY, LEVEL_MULT, UNIT_UPGRADE_COST, SKILL_SHEETS, SKILL_BRANCHES, SKILLS, GEM_DROP, HEAVY, skillBonus, unitStats, afterDefense, BUILDINGS, PROD_BONUS, SHOP_ORDER, RECIPES, CRAFT_QUEUE, IRON_PRICE, recipeCost, START, VILLAGE_MAP, VILLAGE_SHIFT, CAMPS, MONSTER_CAMPS, campDef, campName, campTint, campImgUrl, CAMP_RESPAWN, WORLD_VERSION, AREA_FLAGS, AREA_BADGE, badgeOf, badgeUrl, areaFlag, AREA, TOWERS, TOWER, RAID, CRYSTAL, BUILD_PERKS, PERK_LABEL, buildPerks, HERO, HERO_TREES, HERO_TALENTS, talentPerks, mergePerks, talentText, HERO_SKILLS, ASCEND, MATERIALS, GEAR_SLOTS, GEAR, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, socketsOf, gearIcon, gearText, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, RARITY, RARITY_ORDER, HEROES, HERO_TRAITS, TAVERN, RTS_ENABLED, HERO_TIPS, ARROW_TOWER, ONLINE, PLAYER_CRESTS, STABLE_XP, MYTH_DISCOUNT, SHOW_TROOPS_IN_VILLAGE, QIC, MISSIONS, DAILY };
 })();
 
 /* ===== assets.js ===== */
@@ -943,6 +965,7 @@ return { loadImage, sheet, A, loadAll };
 __m['state'] = (() => {
 // Estado persistente do jogador e todas as regras de economia:
 // obras com tempo, produção dos geradores, fila de treino, melhorias de unidade e salvamento.
+const { MISSIONS, DAILY } = __m['config'];
 const { BUILDINGS, UNITS, MILITARY, START, AREA, WORLD_VERSION, RECIPES, recipeCost, IRON_PRICE, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNIT_UPGRADE_COST, SKILLS, skillBonus, MYTHIC, MYTHIC_DROP, socketsOf, buildPerks, trainTimeOf, queueMaxOf, CRAFT_QUEUE, RAID, HERO, HERO_TALENTS, talentPerks, mergePerks, unitStats, afterDefense, HERO_STATS, GEAR, ASCEND, HERO_SKILLS, SANCTUARY, DUNGEON, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, STABLE_XP, MYTH_DISCOUNT, VILLAGE_MAP, VILLAGE_SHIFT } = __m['config'];
 
 const SAVE_KEY = 'reino.vila.v1';
@@ -955,7 +978,7 @@ class GameState {
     this.emit = () => {};
     this.reset();
     this.load();
-    this.emit = events;
+    this.emit = (t, p) => { this.missionEvent(t, p); events(t, p); };
   }
 
   reset() {
@@ -985,6 +1008,8 @@ class GameState {
     this.sanct = null;              // Santuário: { start, end, last, acc } enquanto o herói treina
     this.dungeon = { energy: DUNGEON.energyMax, acc: 0, best: 0 };   // herói comandante: nível, XP, talentos, ferido até
     this.crystals = {};             // cristais do mundo já coletados: índice → quando brota de novo (tempo do jogo)
+    this.daily = null;              // missões do dia: { day, list: [{ id, goal, n, done, claimed, reward }], chest }
+    this.notes = []; this.notesSeen = 0;   // notificações (mais nova primeiro) e até quando o jogador já viu
     this.nextRaid = null;           // quando pode vir o próximo contra-ataque às minas (tempo do jogo)
     this._bonus = null;
     this.addHero('aldren');
@@ -1268,6 +1293,68 @@ class GameState {
   /* ---------------- consultas ---------------- */
   get castle() { return this.buildings.find(b => b.type === 'castle'); }
   get castleLevel() { return this.castle.level; }
+
+  /* ---------------- missões diárias ---------------- */
+  dayKey(d = new Date()) { return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
+  /** missões de hoje (sorteia na virada do dia) */
+  ensureDaily() {
+    const day = this.dayKey();
+    if (this.daily?.day === day) return this.daily;
+    let seed = [...day].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) ^ ((this.slot ?? 0) * 977);
+    const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
+    const lv = this.castleLevel, tier = lv >= 2 ? 1 : 0, k = 1 + .5 * (lv - 1);
+    const pool = Object.keys(MISSIONS).filter(id => { const m = MISSIONS[id]; return (!m.castle || lv >= m.castle) && (!m.needs || this.buildings.some(b => b.type === m.needs && b.level > 0)); });
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    this.daily = { day, chest: false, list: pool.slice(0, DAILY.count).map(id => ({ id, goal: MISSIONS[id].goal[tier], n: 0, done: false, claimed: false,
+      reward: Object.fromEntries(Object.entries(MISSIONS[id].reward).map(([r, v]) => [r, r === 'gems' || r === 'seal' ? v : Math.round(v * k)])) })) };
+    return this.daily;
+  }
+  /** avança as missões do tipo kind */
+  mission(kind, n = 1) {
+    const D = this.ensureDaily();
+    for (const m of D.list) if (m.id === kind && !m.done) {
+      m.n = Math.min(m.goal, m.n + n);
+      if (m.n >= m.goal) { m.done = true; this.emit('missionDone', m); }
+    }
+  }
+  /** eventos do jogo que contam para missões */
+  missionEvent(t, p) {
+    if (t === 'collect') this.mission('collect');
+    else if (t === 'trained') this.mission('train');
+    else if (t === 'built') this.mission('build');
+    else if (t === 'crafted' && p?.id !== 'iron') this.mission('craft', p?.n ?? 1);
+    else if (t === 'researched') this.mission('research');
+    else if (t === 'learned') this.mission('learn');
+    else if (t === 'areaPay') this.mission('income');
+    else if (t === 'dungeon') this.mission('dungeon');
+    else if (t === 'heroWounded') this.notify('heart_wings', 'Seu herói foi ferido e voltou para a vila', 'red');
+    else if (t === 'missionDone') this.notify(MISSIONS[p.id].icon, `Missão concluída: ${MISSIONS[p.id].name}. Resgate a recompensa em Missões`, 'gold');
+  }
+  payReward(rw) { for (const [r, v] of Object.entries(rw)) { if (r === 'gems') this.gems += v; else this.res[r] = (this.res[r] ?? 0) + v; } }
+  claimMission(i) {
+    const m = this.ensureDaily().list[i];
+    if (!m) return 'Missão não encontrada';
+    if (m.claimed) return 'Recompensa já resgatada';
+    if (!m.done) return `Falta pouco: ${m.n}/${m.goal}`;
+    m.claimed = true; this.payReward(m.reward); this.save?.();
+    return '';
+  }
+  claimChest() {
+    const D = this.ensureDaily();
+    if (D.chest) return 'O baú de hoje já foi aberto';
+    if (!D.list.every(m => m.claimed)) return 'Resgate todas as missões de hoje para abrir o baú';
+    D.chest = true; this.payReward(DAILY.chest); this.save?.();
+    return '';
+  }
+  get questReady() { const D = this.ensureDaily(); return D.list.filter(m => m.done && !m.claimed).length + (!D.chest && D.list.every(m => m.claimed) ? 1 : 0); }
+
+  /* ---------------- notificações ---------------- */
+  notify(icon, text, kind = 'info') {
+    this.notes.unshift({ t: Date.now(), icon, text, kind });
+    if (this.notes.length > 40) this.notes.length = 40;
+    this.emit('note', this.notes[0]);
+  }
+  get notesUnread() { return this.notes.filter(n => n.t > this.notesSeen).length; }
   count(type) { return this.buildings.filter(b => b.type === type).length; }
   limit(type) { return BUILDINGS[type].limit[this.castleLevel - 1] ?? 0; }
   busyBuilders() { return this.buildings.filter(b => b.build).length; }
@@ -1553,6 +1640,7 @@ class GameState {
         v: 1, map: VILLAGE_MAP, savedAt: Date.now(), now: this.now, nextId: this.nextId, res: this.res, army: this.army, away: this.away,
         unitLevel: this.unitLevel, research: this.research, camps: this.camps, stats: this.stats, gems: this.gems, skills: this.skills, towers: this.towers, areaCtl: this.areaCtl, world: WORLD_VERSION, slot: this.slot,
         garrison: this.garrison, nextRaid: this.nextRaid, crystals: this.crystals, heroes: this.heroes, heroSel: this.heroSel, nextHeroId: this.nextHeroId, items: this.items, mythic: this.mythic, sockets: this.sockets, frags: this.frags, tavern: this.tavern, sanct: this.sanct, dungeon: this.dungeon,
+        daily: this.daily, notes: this.notes, notesSeen: this.notesSeen,
         buildings: this.buildings.map(({ id, type, tx, ty, level, build, stored, queue, train, craftQ, craft }) => ({ id, type, tx, ty, level, build, stored, queue, train, craftQ, craft })),
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -1566,7 +1654,7 @@ class GameState {
       now: data.now, nextId: data.nextId, res: { ...this.res, ...data.res }, unitLevel: { ...this.unitLevel, ...data.unitLevel }, research: data.research,
       camps: data.camps ?? {}, stats: data.stats ?? this.stats, gems: data.gems ?? 0, skills: data.skills ?? {}, towers: data.towers ?? {}, areaCtl: data.areaCtl ?? {},
       garrison: data.garrison ?? {}, nextRaid: data.nextRaid ?? null, crystals: data.crystals ?? {}, sanct: data.sanct ?? null, dungeon: { ...this.dungeon, ...data.dungeon },
-      slot: data.slot ?? 0,
+      slot: data.slot ?? 0, daily: data.daily ?? null, notes: data.notes ?? [], notesSeen: data.notesSeen ?? 0,
     });
     this._bonus = null;
     // mundo novo (territórios): o progresso do mundo antigo recomeça · a vila, tropas e heróis continuam
@@ -2246,6 +2334,27 @@ const { A } = __m['assets'];
 const { Animator, drawFrame } = __m['anim'];
 const { hash } = __m['tilemap'];
 
+/** cópia de uma imagem com um filtro aplicado, feita uma vez e guardada (ctx.filter em cada desenho é caro) */
+const TINT = new WeakMap();
+function tinted(img, filter) {
+  if (!img?.width) return img;
+  let m = TINT.get(img); if (!m) TINT.set(img, m = {});
+  if (!m[filter]) {
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.filter = filter; g.drawImage(img, 0, 0);
+    m[filter] = c;
+  }
+  return m[filter];
+}
+const FLASH = new WeakMap();
+/** a mesma folha de animação, só que clareada (tropa levando dano) */
+function flashSheet(s) {
+  if (!s?.img?.width) return s;
+  let b = FLASH.get(s);
+  if (!b) FLASH.set(s, b = { ...s, img: tinted(s.img, 'brightness(2.2) saturate(.4)') });
+  return b;
+}
+
 let NEXT_ID = 1;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const tileCenter = (tx, ty) => ({ x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2 + 10 });
@@ -2360,8 +2469,7 @@ class Castle extends Building {
   damage(n) { this.hp = Math.max(0, this.hp - n); this.hitFlash = .1; }
   update(dt) { for (const f of this.fireSpots) f.anim.update(dt); this.hitFlash = Math.max(0, this.hitFlash - dt); }
   draw(ctx) {
-    if (this.hitFlash > 0) { ctx.save(); ctx.filter = 'brightness(1.6)'; this.drawImg(ctx); ctx.restore(); }
-    else this.drawImg(ctx);
+    this.drawImg(ctx, this.hitFlash > 0 ? tinted(this.img, 'brightness(1.6)') : this.img);
     const lost = 1 - this.hp / this.maxHp;
     const n = Math.min(this.fireSpots.length, Math.floor(lost * this.fireSpots.length * 1.15));
     for (let i = 0; i < n; i++) { const f = this.fireSpots[i]; f.anim.draw(ctx, this.x + f.ox, this.y + f.oy, { scale: 1.1 }); }
@@ -2629,12 +2737,10 @@ class Unit extends Entity {
   draw(ctx) {
     if (this.hidden) return;
     if (this.ring) teamRing(ctx, this.x, this.y, this.ring, this.scale);
-    if (this.flash > 0) { ctx.save(); ctx.filter = 'brightness(2.2) saturate(.4)'; }
-    this.anim.draw(ctx, this.x, this.y, { flip: this.flip, alpha: this.fade ?? 1, scale: this.scale });
-    if (this.flash > 0) ctx.restore();
+    drawFrame(ctx, this.flash > 0 ? flashSheet(this.anim.sheet) : this.anim.sheet, this.anim.frame, this.x, this.y, { flip: this.flip, alpha: this.fade ?? 1, scale: this.scale });
   }
 }
-return { dist, tileCenter, Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Effect, FloatText, Arrow, MagicBolt, teamRing, Unit };
+return { tinted, dist, tileCenter, Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Effect, FloatText, Arrow, MagicBolt, teamRing, Unit };
 })();
 
 /* ===== render.js ===== */
@@ -2766,6 +2872,7 @@ class Renderer {
     for (const cl of this.cloudsFor(scene)) {
       cl.x += cl.v * dt;
       if (cl.x > scene.width + 300) cl.x = -600;
+      if (cl.x > v.x1 || cl.y > v.y1 || cl.x + cl.img.width < v.x0 || cl.y + cl.img.height < v.y0) continue;
       ctx.globalAlpha = cl.a; ctx.drawImage(cl.img, cl.x, cl.y); ctx.globalAlpha = 1;
     }
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -3444,7 +3551,7 @@ const { A } = __m['assets'];
 const { genWorld, HOME, HOMES, WORLD_SITES, setHomeSlot, hash } = __m['tilemap'];
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const { Pathfinder } = __m['pathfinding'];
-const { Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Unit, Effect, FloatText, Arrow, dist, teamRing } = __m['entities'];
+const { Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Unit, tinted, Effect, FloatText, Arrow, dist, teamRing } = __m['entities'];
 const { Animator } = __m['anim'];
 
 const { pill } = __m['render'];
@@ -3686,10 +3793,20 @@ class WorldScene {
     const img = d.monster ? A.monsters[d.img] : A.buildings[c.color][d.img];
     c.building = this.add(new Castle({ x: c.x, y: c.y, fw: d.fw, fh: d.fh, baseY: d.baseY, team: c.color, img }, d.hp, d.radius));
     c.building.camp = c;
+    c.guards = []; c.awake = false;   // os defensores só aparecem quando uma marcha chega perto (mundo mais leve)
+    c.roster = Object.entries(d.guards).flatMap(([t, n]) => Array(n).fill(t));
+    c.deadUntil = 0;
+    delete this.state.camps[c.slot];
+    if (this.ready) this.effect('dust2', c.building.x, c.building.y - 20, { scale: 2 });
+  }
+  /** uma marcha chegou perto: os defensores aparecem */
+  wakeCamp(c) {
+    if (c.awake || !c.building) return;
+    c.awake = true;
+    if (c.rivalTower && c.building === c.rivalTower) { this.syncRivalGuards(c); return; }
+    const d = c.def, f = c.building.front;
     c.guards = [];
-    const f = c.building.front;
-    let i = 0;
-    for (const [type, n] of Object.entries(d.guards)) for (let k = 0; k < n; k++, i++) {
+    (c.roster ?? []).forEach((type, i) => {
       const a = Math.PI * (.15 + .7 * ((i * .618) % 1)), r = 70 + (i % 3) * 34 + (type === 'archer' || type === 'monk' || type === 'shaman' ? -30 : 20);
       const post = { x: f.x + Math.cos(a) * r * (i % 2 ? 1 : -1) * 1.3, y: f.y + Math.sin(a) * r * .55 + 10 };
       if (!this.walkableAt(post.x, post.y)) { post.x = f.x + (Math.random() - .5) * 60; post.y = f.y + 10; }
@@ -3697,11 +3814,28 @@ class WorldScene {
       u.side = 'enemy'; u.camp = c; u.post = post; u.guardPose = type !== 'archer' && !UNITS[type].monster && Math.random() < .5;
       u.flip = post.x > f.x ? false : true;
       c.guards.push(u);
-    }
-    c.deadUntil = 0;
-    delete this.state.camps[c.slot];
-    if (this.ready) this.effect('dust2', c.building.x, c.building.y - 20, { scale: 2 });
+      if (this.ready) this.effect('dust1', u.x, u.y - 10, { scale: 1.1 });
+    });
   }
+  /** ninguém mais por perto: os defensores voltam a ser só uma lista (quem morreu continua morto) */
+  sleepCamp(c) {
+    if (!c.awake) return;
+    c.awake = false;
+    if (!(c.rivalTower && c.building === c.rivalTower)) c.roster = c.guards.filter(u => u.alive).map(u => u.type);
+    for (const u of c.guards) u.alive = false;
+    c.guards = [];
+  }
+  /** quantos defensores de cada tipo (acordados ou não) */
+  campGuardCounts(c) {
+    const o = {};
+    if (!c.building) return o;
+    if (c.awake) { for (const u of c.guards) if (u.alive) o[u.type] = (o[u.type] ?? 0) + 1; return o; }
+    if (c.rivalTower && c.building === c.rivalTower) { for (const [t, n] of Object.entries(this.rivalGar[c.slot]?.n ?? {})) if (n > 0 && UNITS[t]) o[t] = n; return o; }
+    for (const t of c.roster ?? []) o[t] = (o[t] ?? 0) + 1;
+    return o;
+  }
+  /** cor das tropas que defendem c */
+  campColor(c) { return c.rivalTower && c.building === c.rivalTower ? RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red' : c.color; }
   /** recompensas de vitória: saque (entregue na volta), gemas na hora e XP do herói */
   winRewards(c, march, b) {
     if (march?.hero) {   // XP do herói (covil de monstros vale mais)
@@ -3735,6 +3869,7 @@ class WorldScene {
     this.state.camps[c.slot] = { deadUntil: c.deadUntil };
     this.net?.killCamp(c.slot, Math.round(secs), c.gen);
     this.state.stats.victories++;
+    if (march) { this.state.mission('win'); if (c.def.monster) this.state.mission('monster'); }
     this.hooks.battleEnd?.();
     this.winRewards(c, march, b);
     if (march) this.float('VITÓRIA!', b.x, b.y - 200, '#ffe27a', 34);
@@ -3754,10 +3889,12 @@ class WorldScene {
       delete this.towerSeat[c.slot]; delete this.rivalGar[c.slot]; c.rivalTower = null;
       this.net?.conquerTower(c.slot);
       setTimeout(() => this.hooks.notice(`⚔ Torre tomada de ${this.seatName(from)}!`, 'gold', 4500), 600);
+      st.notify('crown_laurel', `Você tomou a torre de ${this.seatName(from)} em ${a.name}`, 'gold');
     } else this.net?.claimTower(c.slot);
     st.nextRaid = Math.max(st.nextRaid ?? 0, st.now + RAID.first);   // os vizinhos reagem
     setTimeout(() => { this.syncTower(c); this.float('Torre capturada!', b.x, b.y - 140, '#8fd0ff', 30); }, 480);
     st.stats.victories++;
+    if (march) { st.mission('win'); st.mission('tower'); }
     this.hooks.battleEnd?.();
     this.winRewards(c, march, b);
     this.syncAreas();
@@ -3802,7 +3939,7 @@ class WorldScene {
     for (const [slot, d] of Object.entries(this.pendingHits)) this.net.hitGarrison(slot, d);
     this.pendingHits = {};
     if (this.lostAway.length) {
-      for (const L of this.lostAway) { const c = this.camps.find(k => k.slot === L.slot); this.hooks.notice(`⚔ Enquanto você estava fora, ${this.seatName(L.by)} tomou sua torre em ${c ? this.areas[c.region].name : 'um território'}. A guarda caiu.`, 'red', 7000); }
+      for (const L of this.lostAway) { const c = this.camps.find(k => k.slot === L.slot); const tx = `Enquanto você estava fora, ${this.seatName(L.by)} tomou sua torre em ${c ? this.areas[c.region].name : 'um território'}. A guarda caiu.`; this.hooks.notice('⚔ ' + tx, 'red', 7000); this.state.notify('flag_x', tx, 'red'); }
       this.lostAway = [];
     }
   }
@@ -3827,12 +3964,13 @@ class WorldScene {
     if (c.rivalTower?.alive) return this.syncRivalGuards(c);
     const color = RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red', d = c.def;
     const b = this.add(new Castle({ x: c.x, y: c.y, fw: d.fw, fh: d.fh, baseY: 226, team: color, img: A.buildings[color].Tower }, TOWER.ownHp(c.level), 60));
-    b.camp = c; c.building = c.rivalTower = b; c.guards = [];
+    b.camp = c; c.building = c.rivalTower = b; c.guards = []; c.awake = false;
     this.syncRivalGuards(c);
   }
   /** deixa os guardas da torre do rival iguais à guarnição publicada por ele */
   syncRivalGuards(c) {
     const b = c.rivalTower; if (!b?.alive) return;
+    if (!c.awake) { c.guards = []; return; }
     const G = this.rivalGar[c.slot] ?? {}, want = G.n ?? {}, color = RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red', f = b.front;
     c.guards = c.guards.filter(u => u.alive);
     const have = {}; for (const u of c.guards) have[u.type] = (have[u.type] ?? 0) + 1;
@@ -3893,6 +4031,7 @@ class WorldScene {
     delete this.garSent[c.slot];
     this.hooks.battleEnd?.();
     this.hooks.notice(`⚔ Sua torre em ${a.name} foi tomada por ${this.seatName(seat)}! Mande tropas para retomar`, 'red', 7000);
+    st.notify('flag_x', `${this.seatName(seat)} tomou sua torre em ${a.name}`, 'red');
   }
   seatName(seat) { const r = this.rivals.find(x => x.slot === seat); return r?.b.who ? `${r.b.who.crest ?? '👤'} ${r.b.who.username}` : 'outro jogador'; }
   /** outro jogador destruiu um acampamento */
@@ -3936,7 +4075,7 @@ class WorldScene {
     for (const s of list) {
       if (!s.t || !s.d || !this.state.towers[s.t]) continue;
       const c = this.camps.find(k => k.slot === s.t); if (!c) continue;
-      if (!this.pvp[s.t]) this.hooks.notice(`⚔ ${this.seatName(seat)} está atacando sua torre em ${this.areas[c.region].name}!`, 'red', 6000);
+      if (!this.pvp[s.t]) { this.hooks.notice(`⚔ ${this.seatName(seat)} está atacando sua torre em ${this.areas[c.region].name}!`, 'red', 6000); this.state.notify('swords_shield', `${this.seatName(seat)} atacou sua torre em ${this.areas[c.region].name}`, 'red'); }
       this.pvp[s.t] = { seen: now, by: seat };
       for (const u of this.guardsOf(c)) u.hidden = true;
       if (c.tower && s.h != null) c.tower.hp = Math.max(1, c.tower.maxHp * s.h / 100);
@@ -3968,7 +4107,7 @@ class WorldScene {
   /** atacando a torre de outro jogador: manda os guardas dele (como você os vê) e a vida da torre, para ele ver a mesma batalha */
   pvpPart(m) {
     const c = m.camp;
-    if (!c || m.phase !== 'go' || !c.rivalTower || c.building !== c.rivalTower) return {};
+    if (!c || m.phase !== 'go' || !c.rivalTower || c.building !== c.rivalTower || !c.awake) return {};
     const r = v => Math.round(v), b = c.building;
     return { t: c.slot, h: Math.round(b.hp / b.maxHp * 100),
       d: c.guards.filter(u => u.alive).map(u => [u.type, r(u.x), r(u.y), u.state === 'attack' ? 1 : 0, '', Math.round(u.hp / u.maxHp * 100)]) };
@@ -4011,6 +4150,7 @@ class WorldScene {
       const u = this.spawnGuard(c, t);
       this.effect('dust1', u.x, u.y - 10, { scale: 1.2 });
     }
+    st.mission('guard', total);
     return '';
   }
   /** a guarnição volta para a vila (precisa de vaga no exército, a não ser que a torre tenha caído) */
@@ -4095,13 +4235,13 @@ class WorldScene {
 
   campInfo(c) {
     const alive = {};
-    for (const g of c.guards) if (g.alive) alive[g.type] = (alive[g.type] ?? 0) + 1;
+    Object.assign(alive, this.campGuardCounts(c));
     return {
       level: c.level, colorName: COLORS[c.color].name, name: campName(c), guards: c.building ? alive : {}, loot: c.def.loot,
       dead: !c.building, respawn: Math.max(0, Math.ceil(c.deadUntil - this.state.now)),
       hp: c.building ? c.building.hp / c.building.maxHp : 0, ulv: c.def.ulv,
       attacking: this.marches.some(m => m.camp === c && m.phase === 'go'),
-      power: c.rivalTower && c.building === c.rivalTower ? c.guards.filter(u => u.alive).reduce((s, u) => s + u.maxHp, 0) + c.building.maxHp / 2
+      power: c.rivalTower && c.building === c.rivalTower ? Object.entries(this.campGuardCounts(c)).reduce((s, [t, n]) => s + n * UNITS[t].hp, 0) + c.building.maxHp / 2
         : Object.entries(c.def.guards).reduce((s, [t, n]) => s + n * UNITS[t].hp * (c.def.ulv > 1 ? 1.4 : 1), 0),
       rival: c.rivalTower && c.building === c.rivalTower ? this.seatName(this.towerSeat[c.slot]) : null,
     };
@@ -4132,6 +4272,7 @@ class WorldScene {
     }
     this.marches.push(march);
     this.netT = 0;
+    if (march.hero) this.state.mission('hero');
     if (camp.rivalTower) this.refreshRival(camp);
     return '';
   }
@@ -4464,6 +4605,10 @@ class WorldScene {
 
     for (const c of this.camps) {
       if (!c.building) { if (this.isOwnedTower(c) || this.towerSeat[c.slot] != null) continue; if (now >= c.deadUntil) this.spawnCamp(c); continue; }
+      // defensores só existem com uma marcha sua chegando (a 1100 px) · somem 4 s depois que ninguém mais está vindo
+      const coming = this.marches.some(m => m.camp === c && m.phase === 'go' && m.units.some(u => u.alive && dist(u, c.building) < 1100));
+      if (coming) { c.sleepT = 0; this.wakeCamp(c); }
+      else if (c.awake && (c.sleepT = (c.sleepT ?? 0) + dt) > 4) this.sleepCamp(c);
       // acampamentos fortes atiram flechas
       if (c.level >= 2 && (c.cool -= dt) <= 0) {
         const b = c.building;
@@ -4580,6 +4725,7 @@ class WorldScene {
     const n = CRYSTAL.amount(this.areas[cr.region].level);
     this.state.res.crystal = (this.state.res.crystal ?? 0) + n;
     this.state.crystals[cr.i] = this.state.now + CRYSTAL.respawn;
+    this.state.mission('crystal');
     this.effect('magic_hit', cr.x, cr.y - 30, { scale: 1.6, sortBias: 300 });
     this.float(`+${n} cristal${n > 1 ? 'is' : ''}`, cr.x, cr.y - 90, RES_COLOR.crystal, 24);
     this.hooks.flyRes?.('crystal', n, cr.x, cr.y - 40);
@@ -4590,11 +4736,48 @@ class WorldScene {
 
   /* ---------- camadas de desenho ---------- */
   /** divisas dos territórios na vista normal: linha pontilhada suave, cada lado na cor da bandeira da área */
+  /** fronteiras: as cores das áreas não mudam, então cada bloco de 1024 px é desenhado uma vez num bitmap
+      (meia resolução quando a câmera está afastada) e depois só copiado — o traço tracejado era a camada mais cara do mundo */
   drawAreaBorders(ctx, cam) {
     if (this.isStrategic(cam)) return;
-    const v = cam.view, { W, H, area, land } = this.map, T = TILE;
-    const x0 = Math.max(0, Math.floor(v.x0 / T) - 1), x1 = Math.min(W - 2, Math.ceil(v.x1 / T) + 1);
-    const y0 = Math.max(0, Math.floor(v.y0 / T) - 1), y1 = Math.min(H - 2, Math.ceil(v.y1 / T) + 1);
+    const v = cam.view, C = 1024, S = cam.zoom >= .8 ? 1 : .5, cache = (this.bdr ??= {})[S] ??= new Map(), MAX = S === 1 ? 16 : 40;
+    const cx0 = Math.max(0, Math.floor(v.x0 / C)), cx1 = Math.min(Math.ceil(this.width / C) - 1, Math.floor(v.x1 / C));
+    const cy0 = Math.max(0, Math.floor(v.y0 / C)), cy1 = Math.min(Math.ceil(this.height / C) - 1, Math.floor(v.y1 / C));
+    let made = 0;
+    ctx.save(); ctx.imageSmoothingEnabled = true;
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+      const k = cy * 1000 + cx;
+      let c = cache.get(k);
+      if (c === undefined) {
+        if (made++ >= 3) continue;            // no máximo 3 blocos novos por quadro (sem engasgo ao entrar no mundo)
+        c = this.borderChunk(cx * C, cy * C, C, S);
+        cache.set(k, c);
+        if (cache.size > MAX) cache.delete(cache.keys().next().value);   // guarda só os mais recentes
+      } else { cache.delete(k); cache.set(k, c); }   // usado agora: vai para o fim da fila
+      if (c) ctx.drawImage(c, cx * C, cy * C, C, C);
+    }
+    ctx.restore();
+  }
+  /** um bloco de fronteiras num canvas próprio (null se não houver fronteira nele) */
+  borderChunk(X, Y, C, S) {
+    const T = TILE, { W, H } = this.map;
+    const paths = this.borderPaths(Math.max(0, X / T - 1), Math.min(W - 2, (X + C) / T), Math.max(0, Y / T - 1), Math.min(H - 2, (Y + C) / T));
+    if (!paths.size) return null;
+    const c = document.createElement('canvas'); c.width = c.height = Math.round(C * S);
+    const ctx = c.getContext('2d');
+    ctx.setTransform(S, 0, 0, S, -X * S, -Y * S);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 16; ctx.globalAlpha = .16;                // faixa suave na cor de cada lado
+    for (const [col, p] of paths) { ctx.strokeStyle = col; ctx.stroke(p); }
+    ctx.setLineDash([7, 10]); ctx.lineWidth = 6.5; ctx.globalAlpha = .6; ctx.strokeStyle = '#fffaf0';
+    for (const p of paths.values()) ctx.stroke(p);          // contorno claro por baixo (aparece em qualquer chão)
+    ctx.lineWidth = 4; ctx.globalAlpha = .85;
+    for (const [col, p] of paths) { ctx.strokeStyle = col; ctx.stroke(p); }
+    return c;
+  }
+  /** segmentos de fronteira (por cor) entre os tiles x0..x1, y0..y1 */
+  borderPaths(x0, x1, y0, y1) {
+    const { W, area, land } = this.map, T = TILE;
     const paths = new Map(), seg = (a, ax, ay, bx, by) => { const c = areaFlag(this.areas[a]).c; let p = paths.get(c); if (!p) paths.set(c, p = new Path2D()); p.moveTo(ax, ay); p.lineTo(bx, by); };
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * W + x; if (!land[i]) continue;
@@ -4602,14 +4785,7 @@ class WorldScene {
       if (land[i + 1] && area[i + 1] !== a) { const X = (x + 1) * T; seg(a, X - 5, y * T, X - 5, (y + 1) * T); seg(area[i + 1], X + 5, y * T, X + 5, (y + 1) * T); }
       if (land[i + W] && area[i + W] !== a) { const Y = (y + 1) * T; seg(a, x * T, Y - 5, (x + 1) * T, Y - 5); seg(area[i + W], x * T, Y + 5, (x + 1) * T, Y + 5); }
     }
-    ctx.save(); ctx.lineCap = 'round';
-    ctx.lineWidth = 16; ctx.globalAlpha = .16;                // faixa suave na cor de cada lado
-    for (const [c, p] of paths) { ctx.strokeStyle = c; ctx.stroke(p); }
-    ctx.setLineDash([7, 10]); ctx.lineWidth = 6.5; ctx.globalAlpha = .6; ctx.strokeStyle = '#fffaf0';
-    for (const p of paths.values()) ctx.stroke(p);          // contorno claro por baixo (aparece em qualquer chão)
-    ctx.lineWidth = 4; ctx.globalAlpha = .85;
-    for (const [c, p] of paths) { ctx.strokeStyle = c; ctx.stroke(p); }
-    ctx.restore();
+    return paths;
   }
   drawUnder(ctx, t, dt, cam) {
     if (cam) this.drawAreaBorders(ctx, cam);
@@ -4684,7 +4860,7 @@ class WorldScene {
         if (raid) pill(ctx, '⚔ Sob ataque!', p.x, top - 46 - Math.abs(Math.sin(t * 4)) * 4, { size: 16, bg: 'rgba(150,30,30,.92)', border: '#ff8a7a' });
         if (g) pill(ctx, `🛡 ${g}`, p.x + 90, top - 16, { size: 15, border: '#9fd0ff', bg: 'rgba(29,79,143,.9)' });
       } else if (c.rivalTower && c.building === c.rivalTower) {
-        const b = c.rivalTower, seat = this.towerSeat[c.slot], color = RIVAL_COLORS[seat], top = b.y - b.baseY + 10, g = c.guards.filter(u => u.alive).length;
+        const b = c.rivalTower, seat = this.towerSeat[c.slot], color = RIVAL_COLORS[seat], top = b.y - b.baseY + 10, g = Object.values(this.campGuardCounts(c)).reduce((s, n) => s + n, 0);
         if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, 100, b.hp / b.maxHp);
         pill(ctx, `🏰 ${this.seatName(seat)}${g ? ` · 🛡 ${g}` : ''}`, b.x, top - 24, { size: 15, border: COLORS[color]?.color, bg: 'rgba(90,24,20,.9)' });
         const ls = this.lockedBy(c);
@@ -4781,10 +4957,10 @@ class WorldScene {
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, cy, 44 * k, 0, Math.PI * 2); ctx.fill();
       }
       if (img) {
-        if (fog) { ctx.globalAlpha = .75; ctx.filter = 'grayscale(1) brightness(.9)'; }
+        if (fog) ctx.globalAlpha = .75;
         if (hot) { ctx.shadowColor = '#fff6c0'; ctx.shadowBlur = 16 * k; }
-        ctx.drawImage(img, f.x - S / 2, cy - S / 2, S, S);
-        ctx.filter = 'none'; ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+        ctx.drawImage(fog ? tinted(img, 'grayscale(1) brightness(.9)') : img, f.x - S / 2, cy - S / 2, S, S);
+        ctx.shadowBlur = 0; ctx.globalAlpha = 1;
       }
       if (!fog) {
         ctx.font = `800 ${Math.round(11 * k)}px "Fredoka", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
@@ -5080,11 +5256,14 @@ return { mix, TEST_MUTE, BattleSound, Music, ClickSound, AmbientLoop, SAW_SRC, C
 __m['ui'] = (() => {
 // HUD em DOM com as peças de interface do Tiny Swords: recursos, painéis de prédio/acampamento,
 // loja de construção, melhorias de tropa (Nv 1–3), envio de marcha e minimapa do mundo.
-const { gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag } = __m['config'];
+const { QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag } = __m['config'];
 const { A } = __m['assets'];
 const { mix } = __m['sound'];
 
 const $ = s => document.querySelector(s);
+/** texto/visibilidade só quando mudam: escrever o mesmo valor a cada quadro refaz estilo e layout da página inteira */
+const setText = (el, v) => { v = String(v); if (el && el.textContent !== v) el.textContent = v; };
+const setHidden = (el, h) => { h = !!h; if (el && el.hidden !== h) el.hidden = h; };
 const fmt = n => n >= 10000 ? (n / 1000).toFixed(1) + 'k' : String(Math.floor(n));
 const heroShort = def => HEROES[def].name.replace(/^(Sir|Irmã|Mestre|Rainha|Lady)\s+/, '').split(' ')[0];
 const costHtml = (c, st) => Object.entries(c ?? {}).map(([k, v]) =>
@@ -5126,7 +5305,7 @@ function levelInfo(type, lv) {
   return [];
 }
 /* ícones da barra de ações: recorte [x, y, w, h] dos círculos em assets/ui/action-icons.webp (2000×2000) */
-const ACTION_UIC = { build: 'market', upgrades: 'swords', skills: 'book_star', collect: 'gold_bag', world: 'compass', village: 'crown', heroes: 'helmet' };
+const ACTION_UIC = { build: 'market', upgrades: 'swords', skills: 'book_star', collect: 'gold_bag', world: 'compass', village: 'crown', heroes: 'q:helmet_wings', quests: 'q:checklist' };
 const ACTION_SHEET = 'assets/ui/action-icons.webp';
 const ACTION_ICONS = {
   build:    [832, 828, 333, 342],   // casinha
@@ -5147,7 +5326,7 @@ class HUD {
     document.querySelectorAll('[data-icon]').forEach(el => { el.src = ICON(el.dataset.icon); el.alt = ''; });
     document.querySelectorAll('[data-uic]').forEach(el => { el.src = UIC(el.dataset.uic); el.alt = ''; });
     // barra de ações: botão redondo de madeira (CSS) com o ícone novo no meio
-    document.querySelectorAll('[data-aicon]').forEach(el => { el.innerHTML = `<img class="aic" src="${UIC(ACTION_UIC[el.dataset.aicon])}" alt="">`; });
+    document.querySelectorAll('[data-aicon]').forEach(el => { const v = ACTION_UIC[el.dataset.aicon]; el.innerHTML = `<img class="aic" src="${v.startsWith('q:') ? QIC(v.slice(2)) : UIC(v)}" alt="">`; });
     this.portraits = [];            // canvases animados {ctx, team, type, anim}
     this.noticeTimer = 0;
     this.panelKey = null;
@@ -5160,6 +5339,23 @@ class HUD {
     $('#btnUpgrades').addEventListener('click', () => this.openUpgrades());
     $('#btnCollect').addEventListener('click', () => game.collectAll());
     $('#btnSkills').addEventListener('click', () => this.openSkills());
+    $('#btnHeroes').addEventListener('click', () => this.openHero());
+    $('#btnQuests').addEventListener('click', () => this.openQuests());
+    $('#btnNotes').addEventListener('click', () => this.openNotes());
+    $('#questBody').addEventListener('click', e => {
+      const st = this.g.state, q = e.target.closest('[data-qclaim]');
+      if (q) {
+        const m = st.ensureDaily().list[+q.dataset.qclaim], why = st.claimMission(+q.dataset.qclaim);
+        if (why) this.notice(why, 'red'); else { this.g.doneSfx?.play(); this.notice(`Recompensa de ${MISSIONS[m.id].name} resgatada!`, 'gold'); this.fillQuests(); }
+        return;
+      }
+      if (e.target.closest('[data-qchest]')) { const why = st.claimChest(); if (why) this.notice(why, 'red'); else { this.g.doneSfx?.play(); this.notice('🎁 Baú do dia aberto!', 'gold', 4000); this.fillQuests(); } }
+    });
+    // dica flutuante: some assim que o mouse sai do que a abriu (antes ficava presa em alguns quadros)
+    document.addEventListener('pointermove', e => {
+      if (!this.tipId || e.target === $('#game')) return;
+      if (!e.target.closest?.('[data-skill],[data-upgrade],[data-research],[data-trow],[data-tvhero],[data-hsel]')) this.hideSkillTip();
+    });
     $('#skillTree').addEventListener('click', e => {
       const tab = e.target.closest('[data-sbranch]');   // navegação lateral: troca o ramo mostrado
       if (tab) { this.skillBranch = tab.dataset.sbranch; this.hideSkillTip(); this.fillSkills(); return; }
@@ -5306,9 +5502,12 @@ class HUD {
   drawPortraits(t) {
     this.portraits = this.portraits.filter(p => p.c.isConnected);
     for (const p of this.portraits) {
-      if (!p.c.offsetParent || (p.still && p.done)) continue;
+      if (p.still && p.done) continue;
       const s = A.units[p.team][p.type].idle, f = p.still ? 0 : Math.floor((t + p.t) * s.fps) % s.n;
-      if (p.still) { if (!s.img.complete) continue; p.done = true; }
+      if (!p.still && p.f === f) continue;                 // mesmo quadro da animação: nada a redesenhar
+      if (!p.c.offsetParent) continue;
+      if (p.still) { if (s.img.complete === false) continue; p.done = true; }
+      p.f = f;
       const mon = UNITS[p.type]?.monster, size = p.type === 'lancer' || p.type === 'hero' ? 150 : p.type === 'wizard' ? 116 : mon ? (UNITS[p.type].boss ? 160 : 92) : 104, g = p.ctx;
       g.imageSmoothingEnabled = false;
       g.clearRect(0, 0, p.c.width, p.c.height);
@@ -5387,6 +5586,41 @@ class HUD {
 
   /* ---------------- árvore de habilidades ---------------- */
   openSkills() { this.fillSkills(); this.show('#skills'); }
+
+  /* ---------------- missões diárias ---------------- */
+  openQuests() { this.fillQuests(); this.show('#quests'); }
+  fillQuests() {
+    const st = this.g.state, D = st.ensureDaily(), all = D.list.every(m => m.claimed);
+    const left = (() => { const n = new Date(), t = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1) - n, h = Math.floor(t / 36e5), m = Math.floor(t / 6e4) % 60; return `${h}h ${String(m).padStart(2, '0')}min`; })();
+    const split = rw => { const { gems = 0, ...res } = rw; return rewardTiles(res, gems); };
+    $('#questBody').innerHTML = `
+      <div class="qlist">${D.list.map((m, i) => { const Q = MISSIONS[m.id]; return `
+        <div class="qrow${m.done ? ' is-done' : ''}${m.claimed ? ' is-claimed' : ''}">
+          <img class="qrow__ic" src="${QIC(Q.icon)}" alt="">
+          <div class="qrow__main"><b>${Q.name}</b><small>${Q.txt(m.goal)}</small>
+            <div class="qbar"><i style="width:${m.n / m.goal * 100}%"></i><span>${m.n} / ${m.goal}</span></div></div>
+          <div class="qrow__rw rtiles">${split(m.reward)}</div>
+          <button class="sbtn qrow__btn${m.done && !m.claimed ? ' is-ready' : ''}" data-qclaim="${i}"${m.done && !m.claimed ? '' : ' disabled'}>${m.claimed ? '✓ Resgatado' : m.done ? 'Resgatar' : 'Em andamento'}</button>
+        </div>`; }).join('')}</div>
+      <div class="qchest${D.chest ? ' is-open' : all ? ' is-ready' : ''}">
+        <img src="${QIC(DAILY.chestIcon)}" alt="">
+        <div><b>Baú do dia</b><small>${D.chest ? 'Aberto! Volte amanhã.' : `Resgate as ${D.list.length} missões para abrir (${D.list.filter(m => m.claimed).length}/${D.list.length})`}</small></div>
+        <div class="rtiles">${split(DAILY.chest)}</div>
+        <button class="sbtn qrow__btn${all && !D.chest ? ' is-ready' : ''}" data-qchest${all && !D.chest ? '' : ' disabled'}>${D.chest ? '✓ Aberto' : 'Abrir'}</button>
+      </div>
+      <p class="qnext">⏳ Novas missões em <b>${left}</b></p>`;
+    this.questKey = JSON.stringify(D);
+  }
+
+  /* ---------------- notificações ---------------- */
+  openNotes() { this.fillNotes(); this.show('#notes'); const st = this.g.state; st.notesSeen = Date.now(); }
+  fillNotes() {
+    const st = this.g.state, ago = t => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? 'agora' : s < 3600 ? `há ${Math.floor(s / 60)} min` : s < 86400 ? `há ${Math.floor(s / 3600)} h` : `há ${Math.floor(s / 86400)} d`; };
+    $('#notesBody').innerHTML = st.notes.length ? `<div class="nlist">${st.notes.map(n => `
+      <div class="nrow nrow--${n.kind}${n.t > st.notesSeen ? ' is-new' : ''}"><img src="${QIC(n.icon)}" alt=""><span>${n.text}</span><small>${ago(n.t)}</small></div>`).join('')}</div>`
+      : '<p class="hero-note">Nada por aqui ainda. Ataques às suas torres, missões concluídas e achados raros aparecem aqui.</p>';
+  }
+  bumpNotes() { const b = $('#btnNotes'); b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); if ($('#notes').classList.contains('show')) this.fillNotes(); }
   /** recorte de um ícone da folha skill-icons.webp como fundo CSS, em um quadrado de "size" px */
   skillIcon(box, size) {
     const [sh, x, y, w, h] = box, side = Math.max(w, h) * 1.06, k = size / side;
@@ -5494,7 +5728,7 @@ class HUD {
           ${reqs.map(q => `<span class="${q.ok ? 'ok' : 'bad'}">${q.ok ? '✓' : '✕'} Exige ${SKILLS[q.r].name} nível ${q.lv}</span>`).join('')}
         </div>
         ${!gemsOk ? '<p class="stip__hint">Sem gemas suficientes: ataque acampamentos no <b>Mundo</b> — todo acampamento destruído dá gemas.</p>' : ''}
-        ${gemsOk && reqOk ? '<p class="stip__go">Clique para aprender</p>' : ''}`}`;
+        ${gemsOk && reqOk ? '<p class="stip__go">👆 Clique na habilidade para aprender</p>' : ''}`}`;
     this.placeTip(node.querySelector('.snode__dia').getBoundingClientRect());
   }
   /** mostra o popup ao lado do retângulo r (direita → esquerda → embaixo → em cima) */
@@ -5540,7 +5774,7 @@ class HUD {
           <span class="ok">⏱ ${BUILD_TIME}s depois que o construtor chegar</span>
           ${why && why !== 'Recursos insuficientes' ? `<span class="bad">✕ ${why}</span>` : ''}
         </div>
-        ${hover ? '<p class="stip__hint">Clique no prédio para melhorar ou treinar.</p>' : why ? '' : '<p class="stip__go">Clique para melhorar</p>'}`}`;
+        ${hover ? '<p class="stip__hint">Clique no prédio para melhorar ou treinar.</p>' : why ? '' : '<p class="stip__go">👆 Clique em Melhorar para subir de nível</p>'}`}`;
     this.placeTip(rect);
   }
   /** popup ao passar o mouse num prédio da vila (fica preso no prédio, não segue o mouse) */
@@ -5560,7 +5794,7 @@ class HUD {
           <div><b>Cristal arcano</b><small>Brota nos campos do mundo</small></div></div>
         <p class="stip__desc">Leve para a <b>Ferraria</b>: a oficina lapida o cristal em <b>Gema arcana</b>, gasta para treinar <b>Magos</b>.</p>
         <div class="stip__stats"><div class="stip__row"><span class="k">Você tem</span><span class="v">${st.res.crystal ?? 0} cristal · ${st.res.arcane ?? 0} gema arcana</span></div></div>
-        ${ready ? `<p class="stip__go">Clique para coletar +${n} cristal${n > 1 ? 'is' : ''}</p>` : `<p class="stip__hint">Coletado. Brota de novo em <b>${left}s</b>.</p>`}`;
+        ${ready ? `<p class="stip__go">👆 Clique no cristal para coletar +${n} cristal${n > 1 ? 'is' : ''}</p>` : `<p class="stip__hint">Coletado. Brota de novo em <b>${left}s</b>.</p>`}`;
     }
     const cam = this.g.cams.world, cv = document.querySelector('#game').getBoundingClientRect();
     const a = cam.toScreen(cr.x - 34, cr.y - 70), b = cam.toScreen(cr.x + 34, cr.y);
@@ -5588,7 +5822,7 @@ class HUD {
           <span class="ok">⏱ ${RESEARCH_TIME}s de pesquisa</span>
           ${why && why !== 'Recursos insuficientes' ? `<span class="bad">✕ ${why}</span>` : ''}
         </div>
-        ${why ? '' : '<p class="stip__go">Clique para melhorar</p>'}`}`;
+        ${why ? '' : '<p class="stip__go">👆 Clique em Melhorar para pesquisar</p>'}`}`;
     this.collectPortraits(this.skillTip);
     this.placeTip(btn.getBoundingClientRect());
   }
@@ -5923,16 +6157,19 @@ class HUD {
           <p class="stip__hint">Os inimigos reocupam em <b>${Math.max(0, Math.ceil(c.deadUntil - st.now))}s</b>. Depois disso, ataque para capturar.</p>`;
       } else {
         const B = st.bonus(), loot = Object.fromEntries(Object.entries(c.def.loot).map(([k, v]) => [k, Math.round(v * (1 + B.loot))]));
-        const guards = Object.entries(c.def.guards).map(([t, n]) => `${n}× ${UNITS[t].label}`).join(' · ');
+        const cnt = W.campGuardCounts(c), col = W.campColor(c), riv = W.campInfo(c).rival, total = Object.values(cnt).reduce((s, n) => s + n, 0);
+        const guards = Object.entries(cnt).map(([t, n]) => `<span class="gchip gchip--tip" title="${UNITS[t].label}">${this.portrait(col, t, 40, 'pt', true)}<b>×${n}</b></span>`).join('');
         html = `<div class="stip__head"><span class="stip__thumb"><img src="${campImgUrl(c)}" alt=""></span>
-          <div><b>${campName(c)}</b><small><img class="uic" src="${badgeUrl(a)}" alt=""> ${a.name} · Nível ${c.level} · tropas Nv ${c.def.ulv}</small></div></div>
-          <p class="stip__desc">${guards}</p>
+          <div><b>${riv ? `🏰 Torre de ${riv}` : campName(c)}</b><small><img class="uic" src="${badgeUrl(a)}" alt=""> ${a.name} · Nível ${c.level}${riv ? '' : ` · tropas Nv ${c.def.ulv}`}</small></div></div>
+          <div class="stip__foes"><span class="k">Defensores · ${total}</span><div class="gchips">${guards || '<small>nenhuma tropa: só a torre</small>'}</div></div>`;
+        html += `
           <div class="stip__loot"><span class="k">Recompensas</span><div class="rtiles">${rewardTiles(loot, GEM_DROP[c.level])}</div></div>
           ${c.kind === 'tower' ? `<p class="stip__mine">🏰 <b>Torre de controle:</b> capture e ela vira sua. ${a.name} tem ${n} torres (${have} suas) — com ${need} a área é sua e rende <b>${pay}</b> a cada ${cyc} min.</p>`
             : c.def.monster ? `<p class="stip__mine">💀 <b>Covil de monstros:</b> criaturas fortes, saque e materiais melhores. Depois de destruído reaparece em outro lugar de ${a.name}.</p>`
             : `<p class="stip__desc">Inimigo errante: depois de destruído reaparece em outro lugar de ${a.name} — bom para saquear de novo.</p>`}`;
       }
       this.skillTip.innerHTML = html;
+      this.collectPortraits(this.skillTip);
     }
     this.placeTip(this.campRect(c));
   }
@@ -6098,12 +6335,12 @@ class HUD {
             <div><b>Santuário das Mil Luas</b><small>${st.sanct ? 'Treinando · ' + mmss(st.sanct.end - st.now) : 'Treino do herói'}</small></div></div>
           <p class="stip__desc">O herói treina sozinho e ganha XP por segundo, mesmo com o jogo fechado. Pague com cristais por bloco de tempo.</p>
           <div class="stip__need"><span class="ok">Herói Nv ${st.hero.lv} / ${st.heroCap()}</span><span class="ok">+${num(st.sanctRate())} XP/s</span></div>
-          <p class="stip__go">Clique para abrir o Santuário</p>`
+          <p class="stip__go">👆 Clique no Santuário para abrir</p>`
         : `<div class="stip__head"><span class="stip__thumb"><img src="assets/buildings/masmorra.png" alt=""></span>
             <div><b>Masmorra Abissal</b><small>⚡ ${st.dungeon.energy}/${DUNGEON.energyMax} · recorde: andar ${st.dungeon.best ?? 0}</small></div></div>
           <p class="stip__desc">Herói + até ${DUNGEON.team} tropas descem andar por andar em batalhas automáticas. Drops raros para a Forja Mítica e a Ascensão.</p>
           <div class="stip__loot"><span class="k">Recompensas</span><div class="rtiles">${rewardTiles({ crystal: 'todo', bone: 'todo', star: '5º', abyss: '10º' })}</div></div>
-          <p class="stip__go">Clique para montar a expedição</p>`;
+          <p class="stip__go">👆 Clique na Masmorra para montar a expedição</p>`;
     }
     const cam = this.g.cams.world, cv = document.querySelector('#game').getBoundingClientRect(), b = s.b;
     const a = cam.toScreen(b.x - s.fw * 32, b.y - b.baseY + 20), c = cam.toScreen(b.x + s.fw * 32, b.y);
@@ -6258,7 +6495,7 @@ class HUD {
 
   fillCamp() {
     const { c } = this.sel, info = this.g.world.campInfo(c), col = COLORS[c.color];
-    const guards = Object.entries(c.def.guards).map(([t, n]) => `<span class="gchip">${this.portrait(c.color, t, 44)}<b>×${n}</b></span>`).join('');
+    const W = this.g.world, guards = Object.entries(W.campGuardCounts(c)).map(([t, n]) => `<span class="gchip">${this.portrait(W.campColor(c), t, 44, 'pt', true)}<b>×${n}</b></span>`).join('');
     $('#panel').innerHTML = `
       <div class="pnl__head">
         <span class="pnl__img"><img src="${campImgUrl(c)}" alt=""></span>
@@ -6531,7 +6768,7 @@ class HUD {
       : `<span class="mid">sem herói: um capitão leva só ${HERO.leadNoHero} tropas</span>`);
     const B = st.marchBonus(this.marchCounts, H);
     const mine = MILITARY.reduce((s, t) => { const u = t === 'hero' ? st.heroStats(H, B) : unitStats(t, st.unitLevel[t], B); return s + this.marchCounts[t] * (u.hp * (1 + u.def / 20) + (u.dmg ?? u.heal) * 6 / u.cd * UNITS[t].cd); }, 0);
-    const foe = Object.entries(c.def.guards).reduce((s, [t, n]) => { const u = unitStats(t, c.def.ulv); return s + n * (u.hp * (1 + u.def / 20) + (u.dmg ?? u.heal) * 6); }, 0) + c.def.hp * .5;
+    const foe = Object.entries(this.g.world.campGuardCounts(c)).reduce((s, [t, n]) => { const u = unitStats(t, c.def.ulv); return s + n * (u.hp * (1 + u.def / 20) + (u.dmg ?? u.heal) * 6); }, 0) + c.def.hp * .5;
     const k = mine / foe;
     $('#marchPower').innerHTML = `Sua força <b>${Math.round(mine)}</b> × Inimigo <b>${Math.round(foe)}</b> — `
       + (k >= 1.4 ? '<span class="ok">vitória provável</span>' : k >= .9 ? '<span class="mid">luta equilibrada</span>' : '<span class="bad">arriscado</span>');
@@ -6551,21 +6788,25 @@ class HUD {
   update(t) {
     const st = this.g.state, mode = this.g.mode;
     this.rtsHint();
-    for (const r of ['gold', 'wood', 'meat', 'plank', 'iron', 'steel', 'crystal', 'arcane']) $(`#res-${r}`).textContent = fmt(st.res[r]);
-    $('#res-army').textContent = `${st.armyUsed({ queued: false })}/${st.capacity()}`;
-    $('#res-builders').textContent = `${st.freeBuilders()}/${BUILDERS}`;
-    $('#res-gems').textContent = st.gems;
+    for (const r of ['gold', 'wood', 'meat', 'plank', 'iron', 'steel', 'crystal', 'arcane']) setText($(`#res-${r}`), fmt(st.res[r]));
+    setText($('#res-army'), `${st.armyUsed({ queued: false })}/${st.capacity()}`);
+    setText($('#res-builders'), `${st.freeBuilders()}/${BUILDERS}`);
+    setText($('#res-gems'), st.gems);
     const learnable = Object.keys(SKILLS).filter(id => !st.learnCheck(id)).length;
-    $('#skillBadge').hidden = !learnable; $('#skillBadge').textContent = st.gems;
+    setHidden($('#skillBadge'), !learnable); setText($('#skillBadge'), st.gems);
+    const qr = st.questReady, nu = st.notesUnread;
+    setHidden($('#questBadge'), !qr); setText($('#questBadge'), qr);
+    setHidden($('#notesBadge'), !nu); setText($('#notesBadge'), nu > 9 ? '9+' : nu);
+    if ($('#quests').classList.contains('show') && this.questKey !== JSON.stringify(st.ensureDaily())) this.fillQuests();
     if ($('#skills').classList.contains('show') && this.skillKey !== st.gems + JSON.stringify(st.skills)) this.fillSkills();
     if ($('#hero').classList.contains('show') && this.heroKey !== this.heroStateKey()) this.fillHero();
-    $('#modeTitle').textContent = mode === 'village' ? `Sua Vila · Castelo Nv ${st.castleLevel}` : 'Mundo';
-    document.body.dataset.mode = mode;
+    setText($('#modeTitle'), mode === 'village' ? `Sua Vila · Castelo Nv ${st.castleLevel}` : 'Mundo');
+    if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
 
     // melhoria em andamento (chip no botão)
     const R = st.research, chip = $('#researchChip');
-    chip.hidden = !R;
-    if (R) chip.textContent = `${UNITS[R.type].label} Nv ${R.to} · ${Math.max(0, Math.ceil(R.end - st.now))}s`;
+    setHidden(chip, !R);
+    if (R) setText(chip, `${UNITS[R.type].label} Nv ${R.to} · ${Math.max(0, Math.ceil(R.end - st.now))}s`);
     if ($('#upgrades').classList.contains('show')) {
       const key = JSON.stringify([st.unitLevel, st.research?.type, st.castleLevel, st.skills]);
       if (key !== this.upgKey) this.fillUpgrades();
@@ -6601,7 +6842,7 @@ class HUD {
       }).join('');
     }
     $('#btnMode').classList.toggle('has-badge', mode === 'village' && W.marches.length > 0);
-    if (mode === 'world') this.drawMini();
+    if (mode === 'world' && !(t - this.miniT < 1 / 15)) { this.miniT = t; this.drawMini(); }
   }
 
   /** quantitativo de tropas: na vila, em marcha e na fila de treino */
@@ -6609,9 +6850,9 @@ class HUD {
     const st = this.g.state;
     const queued = Object.fromEntries(MILITARY.map(t => [t, 0]));
     for (const b of st.buildings) for (const t of [...b.queue, ...(b.train ? [b.train.type] : [])]) queued[t]++;
-    $('#troopsTotal').textContent = `${st.armyUsed({ queued: false })}/${st.capacity()}`;
+    setText($('#troopsTotal'), `${st.armyUsed({ queued: false })}/${st.capacity()}`);
     const n = [...this.g.village.vb.values()].filter(e => this.g.village.showBubble(e)).length;
-    $('#collectBadge').hidden = !n; $('#collectBadge').textContent = n;
+    setHidden($('#collectBadge'), !n); setText($('#collectBadge'), n);
 
     const key = MILITARY.map(t => [st.army[t], st.away[t] ?? 0, queued[t], st.unitLevel[t], st.garrisonTotal(t)].join(':')).join('|');
     const list = $('#troopsList');
@@ -7026,7 +7267,7 @@ const { HUD, levelInfo } = __m['ui'];
 const { Online } = __m['online'];
 const { AuthUI } = __m['auth'];
 const { BattleSound, Music, ClickSound, AmbientLoop, SAW_SRC, CHOP_SRC, MINE_SRC, MARCH_SRC, OneShot, HOVER_SRC, DONE_SRC } = __m['sound'];
-const { BUILDINGS, UNITS, SKILLS, RTS_ENABLED, TILE, RES_NAME, MYTHIC } = __m['config'];
+const { BUILDINGS, UNITS, SKILLS, RTS_ENABLED, TILE, RES_NAME, MYTHIC, MISSIONS } = __m['config'];
 
 const $ = s => document.querySelector(s);
 const canvas = $('#game');
@@ -7051,6 +7292,9 @@ const game = {
     }
     if (type === 'trained') game.hud.notice(`${UNITS[p.type].label} pronto!`);
     if (type === 'areaPay') game.hud.notice(`🏳 ${p.name}: ${Object.entries(p.paid).map(([r, v]) => `+${Math.round(v)} ${RES_NAME[r].toLowerCase()}`).join(' · ')}${p.gem ? ` · 💎 ${p.gems > 1 ? p.gems + '× ' : ''}${MYTHIC[p.gem].name}!` : ''}`, 'gold', p.gem ? 6000 : 3500);
+    if (type === 'areaPay' && p.gem) game.state.notify('gem_shield', `${p.name} rendeu um ${MYTHIC[p.gem].name}!`, 'gold');
+    if (type === 'missionDone') { game.doneSfx?.play(); game.hud.notice(`✅ Missão concluída: ${MISSIONS[p.id].name}. Resgate em Missões`, 'gold', 4500); }
+    if (type === 'note') game.hud.bumpNotes?.();
     if (type === 'mineBuilt') { game.doneSfx?.play(); game.hud.notice('Mina construída! O ouro cai direto no seu estoque', 'gold', 4000); }
     if (type === 'learned') game.hud.notice(`${SKILLS[p.id].name} nível ${p.level}: ${SKILLS[p.id].txt(p.level)}`, 'gold');
     if (type === 'heroLevel') { game.doneSfx?.play(); game.hud.notice(`⭐ Herói subiu para o Nv ${p.lv}! +1 ponto de talento · Liderança ${p.lead} tropas`, 'gold', 5000); }
@@ -7168,6 +7412,8 @@ addEventListener('keydown', e => {
   if (game.mode === 'village' && k === 'b') game.hud.openShop();
   if (game.mode === 'village' && k === 'u') game.hud.openUpgrades();
   if (k === 'h') game.hud.openSkills();
+  if (k === 'e') game.hud.openHero();
+  if (k === 'q') game.hud.openQuests();
   if (k === 'enter' && game.village.placing) game.confirmPlacing();
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));

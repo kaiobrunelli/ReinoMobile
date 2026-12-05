@@ -34,6 +34,7 @@
 
   <nav class="tools">
     <button class="pchip" id="btnAccount" title="Conta"></button>
+    <button class="sq sq--bell" id="btnNotes" title="Notificações"><img src="assets/ui/quest/trumpet.png" alt=""><small class="skill__badge" id="notesBadge" hidden></small></button>
     <button class="sq" id="btnHelp" title="Ajuda"><img data-uic="decree"></button>
     <button class="sq sq--music" id="btnMusic" title="Música de fundo: ligar/desligar"><img data-icon="12"></button>
     <button class="sq" id="btnGear" title="Opções"><img data-uic="gear"></button>
@@ -65,6 +66,9 @@
     <button class="skill village-only" id="btnCollect" title="Coletar todos os recursos (C)"><span class="skill__btn" data-aicon="collect"></span><kbd>C</kbd><b>Coletar</b>
       <small class="skill__badge" id="collectBadge" hidden></small></button>
     <!-- trocar vila ⇄ mundo: no canto direito da barra, 10% maior -->
+    <button class="skill" id="btnHeroes" title="Heróis (E)"><span class="skill__btn" data-aicon="heroes"></span><kbd>E</kbd><b>Heróis</b></button>
+    <button class="skill" id="btnQuests" title="Missões diárias (Q)"><span class="skill__btn" data-aicon="quests"></span><kbd>Q</kbd><b>Missões</b>
+      <small class="skill__badge" id="questBadge" hidden></small></button>
     <button class="skill skill--mode" id="btnMode" title="Trocar entre Vila e Mundo (M)">
       <span class="skill__btn village-only" data-aicon="world"></span><span class="skill__btn world-only" data-aicon="village"></span>
       <kbd>M</kbd><b class="village-only">Mundo</b><b class="world-only">Vila</b>
@@ -116,6 +120,25 @@
     <p class="sub">Todo acampamento destruído dá <b>gemas</b> (Nv 1: 1 · Nv 5: 6). Gaste-as para fortalecer todas as suas tropas — vale para as próximas marchas.</p>
     <div class="gem-total"><i class="gem"></i><b id="gemTotal">0</b><span>gemas</span></div>
     <div class="skillbook" id="skillTree"></div>
+    <button class="big" data-close>Fechar</button>
+  </div>
+</div>
+
+<!-- missões diárias -->
+<div class="modal" id="quests">
+  <div class="banner banner--wide">
+    <h2>Missões diárias</h2>
+    <p class="sub">Novas missões todo dia. Complete, resgate a recompensa e, com todas resgatadas, abra o baú do dia.</p>
+    <div id="questBody"></div>
+    <button class="big" data-close>Fechar</button>
+  </div>
+</div>
+
+<!-- notificações -->
+<div class="modal" id="notes">
+  <div class="banner">
+    <h2>Notificações</h2>
+    <div id="notesBody"></div>
     <button class="big" data-close>Fechar</button>
   </div>
 </div>

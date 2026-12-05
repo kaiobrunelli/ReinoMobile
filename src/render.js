@@ -125,6 +125,7 @@ export class Renderer {
     for (const cl of this.cloudsFor(scene)) {
       cl.x += cl.v * dt;
       if (cl.x > scene.width + 300) cl.x = -600;
+      if (cl.x > v.x1 || cl.y > v.y1 || cl.x + cl.img.width < v.x0 || cl.y + cl.img.height < v.y0) continue;
       ctx.globalAlpha = cl.a; ctx.drawImage(cl.img, cl.x, cl.y); ctx.globalAlpha = 1;
     }
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);

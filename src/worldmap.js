@@ -5,7 +5,7 @@ import { A } from './assets.js';
 import { genWorld, HOME, HOMES, WORLD_SITES, setHomeSlot, hash } from './tilemap.js';
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 import { Pathfinder } from './pathfinding.js';
-import { Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Unit, Effect, FloatText, Arrow, dist, teamRing } from './entities.js';
+import { Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Unit, tinted, Effect, FloatText, Arrow, dist, teamRing } from './entities.js';
 import { Animator } from './anim.js';
 
 import { pill } from './render.js';
@@ -247,10 +247,20 @@ export class WorldScene {
     const img = d.monster ? A.monsters[d.img] : A.buildings[c.color][d.img];
     c.building = this.add(new Castle({ x: c.x, y: c.y, fw: d.fw, fh: d.fh, baseY: d.baseY, team: c.color, img }, d.hp, d.radius));
     c.building.camp = c;
+    c.guards = []; c.awake = false;   // os defensores só aparecem quando uma marcha chega perto (mundo mais leve)
+    c.roster = Object.entries(d.guards).flatMap(([t, n]) => Array(n).fill(t));
+    c.deadUntil = 0;
+    delete this.state.camps[c.slot];
+    if (this.ready) this.effect('dust2', c.building.x, c.building.y - 20, { scale: 2 });
+  }
+  /** uma marcha chegou perto: os defensores aparecem */
+  wakeCamp(c) {
+    if (c.awake || !c.building) return;
+    c.awake = true;
+    if (c.rivalTower && c.building === c.rivalTower) { this.syncRivalGuards(c); return; }
+    const d = c.def, f = c.building.front;
     c.guards = [];
-    const f = c.building.front;
-    let i = 0;
-    for (const [type, n] of Object.entries(d.guards)) for (let k = 0; k < n; k++, i++) {
+    (c.roster ?? []).forEach((type, i) => {
       const a = Math.PI * (.15 + .7 * ((i * .618) % 1)), r = 70 + (i % 3) * 34 + (type === 'archer' || type === 'monk' || type === 'shaman' ? -30 : 20);
       const post = { x: f.x + Math.cos(a) * r * (i % 2 ? 1 : -1) * 1.3, y: f.y + Math.sin(a) * r * .55 + 10 };
       if (!this.walkableAt(post.x, post.y)) { post.x = f.x + (Math.random() - .5) * 60; post.y = f.y + 10; }
@@ -258,11 +268,28 @@ export class WorldScene {
       u.side = 'enemy'; u.camp = c; u.post = post; u.guardPose = type !== 'archer' && !UNITS[type].monster && Math.random() < .5;
       u.flip = post.x > f.x ? false : true;
       c.guards.push(u);
-    }
-    c.deadUntil = 0;
-    delete this.state.camps[c.slot];
-    if (this.ready) this.effect('dust2', c.building.x, c.building.y - 20, { scale: 2 });
+      if (this.ready) this.effect('dust1', u.x, u.y - 10, { scale: 1.1 });
+    });
   }
+  /** ninguém mais por perto: os defensores voltam a ser só uma lista (quem morreu continua morto) */
+  sleepCamp(c) {
+    if (!c.awake) return;
+    c.awake = false;
+    if (!(c.rivalTower && c.building === c.rivalTower)) c.roster = c.guards.filter(u => u.alive).map(u => u.type);
+    for (const u of c.guards) u.alive = false;
+    c.guards = [];
+  }
+  /** quantos defensores de cada tipo (acordados ou não) */
+  campGuardCounts(c) {
+    const o = {};
+    if (!c.building) return o;
+    if (c.awake) { for (const u of c.guards) if (u.alive) o[u.type] = (o[u.type] ?? 0) + 1; return o; }
+    if (c.rivalTower && c.building === c.rivalTower) { for (const [t, n] of Object.entries(this.rivalGar[c.slot]?.n ?? {})) if (n > 0 && UNITS[t]) o[t] = n; return o; }
+    for (const t of c.roster ?? []) o[t] = (o[t] ?? 0) + 1;
+    return o;
+  }
+  /** cor das tropas que defendem c */
+  campColor(c) { return c.rivalTower && c.building === c.rivalTower ? RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red' : c.color; }
   /** recompensas de vitória: saque (entregue na volta), gemas na hora e XP do herói */
   winRewards(c, march, b) {
     if (march?.hero) {   // XP do herói (covil de monstros vale mais)
@@ -296,6 +323,7 @@ export class WorldScene {
     this.state.camps[c.slot] = { deadUntil: c.deadUntil };
     this.net?.killCamp(c.slot, Math.round(secs), c.gen);
     this.state.stats.victories++;
+    if (march) { this.state.mission('win'); if (c.def.monster) this.state.mission('monster'); }
     this.hooks.battleEnd?.();
     this.winRewards(c, march, b);
     if (march) this.float('VITÓRIA!', b.x, b.y - 200, '#ffe27a', 34);
@@ -315,10 +343,12 @@ export class WorldScene {
       delete this.towerSeat[c.slot]; delete this.rivalGar[c.slot]; c.rivalTower = null;
       this.net?.conquerTower(c.slot);
       setTimeout(() => this.hooks.notice(`⚔ Torre tomada de ${this.seatName(from)}!`, 'gold', 4500), 600);
+      st.notify('crown_laurel', `Você tomou a torre de ${this.seatName(from)} em ${a.name}`, 'gold');
     } else this.net?.claimTower(c.slot);
     st.nextRaid = Math.max(st.nextRaid ?? 0, st.now + RAID.first);   // os vizinhos reagem
     setTimeout(() => { this.syncTower(c); this.float('Torre capturada!', b.x, b.y - 140, '#8fd0ff', 30); }, 480);
     st.stats.victories++;
+    if (march) { st.mission('win'); st.mission('tower'); }
     this.hooks.battleEnd?.();
     this.winRewards(c, march, b);
     this.syncAreas();
@@ -363,7 +393,7 @@ export class WorldScene {
     for (const [slot, d] of Object.entries(this.pendingHits)) this.net.hitGarrison(slot, d);
     this.pendingHits = {};
     if (this.lostAway.length) {
-      for (const L of this.lostAway) { const c = this.camps.find(k => k.slot === L.slot); this.hooks.notice(`⚔ Enquanto você estava fora, ${this.seatName(L.by)} tomou sua torre em ${c ? this.areas[c.region].name : 'um território'}. A guarda caiu.`, 'red', 7000); }
+      for (const L of this.lostAway) { const c = this.camps.find(k => k.slot === L.slot); const tx = `Enquanto você estava fora, ${this.seatName(L.by)} tomou sua torre em ${c ? this.areas[c.region].name : 'um território'}. A guarda caiu.`; this.hooks.notice('⚔ ' + tx, 'red', 7000); this.state.notify('flag_x', tx, 'red'); }
       this.lostAway = [];
     }
   }
@@ -388,12 +418,13 @@ export class WorldScene {
     if (c.rivalTower?.alive) return this.syncRivalGuards(c);
     const color = RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red', d = c.def;
     const b = this.add(new Castle({ x: c.x, y: c.y, fw: d.fw, fh: d.fh, baseY: 226, team: color, img: A.buildings[color].Tower }, TOWER.ownHp(c.level), 60));
-    b.camp = c; c.building = c.rivalTower = b; c.guards = [];
+    b.camp = c; c.building = c.rivalTower = b; c.guards = []; c.awake = false;
     this.syncRivalGuards(c);
   }
   /** deixa os guardas da torre do rival iguais à guarnição publicada por ele */
   syncRivalGuards(c) {
     const b = c.rivalTower; if (!b?.alive) return;
+    if (!c.awake) { c.guards = []; return; }
     const G = this.rivalGar[c.slot] ?? {}, want = G.n ?? {}, color = RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red', f = b.front;
     c.guards = c.guards.filter(u => u.alive);
     const have = {}; for (const u of c.guards) have[u.type] = (have[u.type] ?? 0) + 1;
@@ -454,6 +485,7 @@ export class WorldScene {
     delete this.garSent[c.slot];
     this.hooks.battleEnd?.();
     this.hooks.notice(`⚔ Sua torre em ${a.name} foi tomada por ${this.seatName(seat)}! Mande tropas para retomar`, 'red', 7000);
+    st.notify('flag_x', `${this.seatName(seat)} tomou sua torre em ${a.name}`, 'red');
   }
   seatName(seat) { const r = this.rivals.find(x => x.slot === seat); return r?.b.who ? `${r.b.who.crest ?? '👤'} ${r.b.who.username}` : 'outro jogador'; }
   /** outro jogador destruiu um acampamento */
@@ -497,7 +529,7 @@ export class WorldScene {
     for (const s of list) {
       if (!s.t || !s.d || !this.state.towers[s.t]) continue;
       const c = this.camps.find(k => k.slot === s.t); if (!c) continue;
-      if (!this.pvp[s.t]) this.hooks.notice(`⚔ ${this.seatName(seat)} está atacando sua torre em ${this.areas[c.region].name}!`, 'red', 6000);
+      if (!this.pvp[s.t]) { this.hooks.notice(`⚔ ${this.seatName(seat)} está atacando sua torre em ${this.areas[c.region].name}!`, 'red', 6000); this.state.notify('swords_shield', `${this.seatName(seat)} atacou sua torre em ${this.areas[c.region].name}`, 'red'); }
       this.pvp[s.t] = { seen: now, by: seat };
       for (const u of this.guardsOf(c)) u.hidden = true;
       if (c.tower && s.h != null) c.tower.hp = Math.max(1, c.tower.maxHp * s.h / 100);
@@ -529,7 +561,7 @@ export class WorldScene {
   /** atacando a torre de outro jogador: manda os guardas dele (como você os vê) e a vida da torre, para ele ver a mesma batalha */
   pvpPart(m) {
     const c = m.camp;
-    if (!c || m.phase !== 'go' || !c.rivalTower || c.building !== c.rivalTower) return {};
+    if (!c || m.phase !== 'go' || !c.rivalTower || c.building !== c.rivalTower || !c.awake) return {};
     const r = v => Math.round(v), b = c.building;
     return { t: c.slot, h: Math.round(b.hp / b.maxHp * 100),
       d: c.guards.filter(u => u.alive).map(u => [u.type, r(u.x), r(u.y), u.state === 'attack' ? 1 : 0, '', Math.round(u.hp / u.maxHp * 100)]) };
@@ -572,6 +604,7 @@ export class WorldScene {
       const u = this.spawnGuard(c, t);
       this.effect('dust1', u.x, u.y - 10, { scale: 1.2 });
     }
+    st.mission('guard', total);
     return '';
   }
   /** a guarnição volta para a vila (precisa de vaga no exército, a não ser que a torre tenha caído) */
@@ -656,13 +689,13 @@ export class WorldScene {
 
   campInfo(c) {
     const alive = {};
-    for (const g of c.guards) if (g.alive) alive[g.type] = (alive[g.type] ?? 0) + 1;
+    Object.assign(alive, this.campGuardCounts(c));
     return {
       level: c.level, colorName: COLORS[c.color].name, name: campName(c), guards: c.building ? alive : {}, loot: c.def.loot,
       dead: !c.building, respawn: Math.max(0, Math.ceil(c.deadUntil - this.state.now)),
       hp: c.building ? c.building.hp / c.building.maxHp : 0, ulv: c.def.ulv,
       attacking: this.marches.some(m => m.camp === c && m.phase === 'go'),
-      power: c.rivalTower && c.building === c.rivalTower ? c.guards.filter(u => u.alive).reduce((s, u) => s + u.maxHp, 0) + c.building.maxHp / 2
+      power: c.rivalTower && c.building === c.rivalTower ? Object.entries(this.campGuardCounts(c)).reduce((s, [t, n]) => s + n * UNITS[t].hp, 0) + c.building.maxHp / 2
         : Object.entries(c.def.guards).reduce((s, [t, n]) => s + n * UNITS[t].hp * (c.def.ulv > 1 ? 1.4 : 1), 0),
       rival: c.rivalTower && c.building === c.rivalTower ? this.seatName(this.towerSeat[c.slot]) : null,
     };
@@ -693,6 +726,7 @@ export class WorldScene {
     }
     this.marches.push(march);
     this.netT = 0;
+    if (march.hero) this.state.mission('hero');
     if (camp.rivalTower) this.refreshRival(camp);
     return '';
   }
@@ -1025,6 +1059,10 @@ export class WorldScene {
 
     for (const c of this.camps) {
       if (!c.building) { if (this.isOwnedTower(c) || this.towerSeat[c.slot] != null) continue; if (now >= c.deadUntil) this.spawnCamp(c); continue; }
+      // defensores só existem com uma marcha sua chegando (a 1100 px) · somem 4 s depois que ninguém mais está vindo
+      const coming = this.marches.some(m => m.camp === c && m.phase === 'go' && m.units.some(u => u.alive && dist(u, c.building) < 1100));
+      if (coming) { c.sleepT = 0; this.wakeCamp(c); }
+      else if (c.awake && (c.sleepT = (c.sleepT ?? 0) + dt) > 4) this.sleepCamp(c);
       // acampamentos fortes atiram flechas
       if (c.level >= 2 && (c.cool -= dt) <= 0) {
         const b = c.building;
@@ -1141,6 +1179,7 @@ export class WorldScene {
     const n = CRYSTAL.amount(this.areas[cr.region].level);
     this.state.res.crystal = (this.state.res.crystal ?? 0) + n;
     this.state.crystals[cr.i] = this.state.now + CRYSTAL.respawn;
+    this.state.mission('crystal');
     this.effect('magic_hit', cr.x, cr.y - 30, { scale: 1.6, sortBias: 300 });
     this.float(`+${n} cristal${n > 1 ? 'is' : ''}`, cr.x, cr.y - 90, RES_COLOR.crystal, 24);
     this.hooks.flyRes?.('crystal', n, cr.x, cr.y - 40);
@@ -1151,11 +1190,48 @@ export class WorldScene {
 
   /* ---------- camadas de desenho ---------- */
   /** divisas dos territórios na vista normal: linha pontilhada suave, cada lado na cor da bandeira da área */
+  /** fronteiras: as cores das áreas não mudam, então cada bloco de 1024 px é desenhado uma vez num bitmap
+      (meia resolução quando a câmera está afastada) e depois só copiado — o traço tracejado era a camada mais cara do mundo */
   drawAreaBorders(ctx, cam) {
     if (this.isStrategic(cam)) return;
-    const v = cam.view, { W, H, area, land } = this.map, T = TILE;
-    const x0 = Math.max(0, Math.floor(v.x0 / T) - 1), x1 = Math.min(W - 2, Math.ceil(v.x1 / T) + 1);
-    const y0 = Math.max(0, Math.floor(v.y0 / T) - 1), y1 = Math.min(H - 2, Math.ceil(v.y1 / T) + 1);
+    const v = cam.view, C = 1024, S = cam.zoom >= .8 ? 1 : .5, cache = (this.bdr ??= {})[S] ??= new Map(), MAX = S === 1 ? 16 : 40;
+    const cx0 = Math.max(0, Math.floor(v.x0 / C)), cx1 = Math.min(Math.ceil(this.width / C) - 1, Math.floor(v.x1 / C));
+    const cy0 = Math.max(0, Math.floor(v.y0 / C)), cy1 = Math.min(Math.ceil(this.height / C) - 1, Math.floor(v.y1 / C));
+    let made = 0;
+    ctx.save(); ctx.imageSmoothingEnabled = true;
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+      const k = cy * 1000 + cx;
+      let c = cache.get(k);
+      if (c === undefined) {
+        if (made++ >= 3) continue;            // no máximo 3 blocos novos por quadro (sem engasgo ao entrar no mundo)
+        c = this.borderChunk(cx * C, cy * C, C, S);
+        cache.set(k, c);
+        if (cache.size > MAX) cache.delete(cache.keys().next().value);   // guarda só os mais recentes
+      } else { cache.delete(k); cache.set(k, c); }   // usado agora: vai para o fim da fila
+      if (c) ctx.drawImage(c, cx * C, cy * C, C, C);
+    }
+    ctx.restore();
+  }
+  /** um bloco de fronteiras num canvas próprio (null se não houver fronteira nele) */
+  borderChunk(X, Y, C, S) {
+    const T = TILE, { W, H } = this.map;
+    const paths = this.borderPaths(Math.max(0, X / T - 1), Math.min(W - 2, (X + C) / T), Math.max(0, Y / T - 1), Math.min(H - 2, (Y + C) / T));
+    if (!paths.size) return null;
+    const c = document.createElement('canvas'); c.width = c.height = Math.round(C * S);
+    const ctx = c.getContext('2d');
+    ctx.setTransform(S, 0, 0, S, -X * S, -Y * S);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 16; ctx.globalAlpha = .16;                // faixa suave na cor de cada lado
+    for (const [col, p] of paths) { ctx.strokeStyle = col; ctx.stroke(p); }
+    ctx.setLineDash([7, 10]); ctx.lineWidth = 6.5; ctx.globalAlpha = .6; ctx.strokeStyle = '#fffaf0';
+    for (const p of paths.values()) ctx.stroke(p);          // contorno claro por baixo (aparece em qualquer chão)
+    ctx.lineWidth = 4; ctx.globalAlpha = .85;
+    for (const [col, p] of paths) { ctx.strokeStyle = col; ctx.stroke(p); }
+    return c;
+  }
+  /** segmentos de fronteira (por cor) entre os tiles x0..x1, y0..y1 */
+  borderPaths(x0, x1, y0, y1) {
+    const { W, area, land } = this.map, T = TILE;
     const paths = new Map(), seg = (a, ax, ay, bx, by) => { const c = areaFlag(this.areas[a]).c; let p = paths.get(c); if (!p) paths.set(c, p = new Path2D()); p.moveTo(ax, ay); p.lineTo(bx, by); };
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * W + x; if (!land[i]) continue;
@@ -1163,14 +1239,7 @@ export class WorldScene {
       if (land[i + 1] && area[i + 1] !== a) { const X = (x + 1) * T; seg(a, X - 5, y * T, X - 5, (y + 1) * T); seg(area[i + 1], X + 5, y * T, X + 5, (y + 1) * T); }
       if (land[i + W] && area[i + W] !== a) { const Y = (y + 1) * T; seg(a, x * T, Y - 5, (x + 1) * T, Y - 5); seg(area[i + W], x * T, Y + 5, (x + 1) * T, Y + 5); }
     }
-    ctx.save(); ctx.lineCap = 'round';
-    ctx.lineWidth = 16; ctx.globalAlpha = .16;                // faixa suave na cor de cada lado
-    for (const [c, p] of paths) { ctx.strokeStyle = c; ctx.stroke(p); }
-    ctx.setLineDash([7, 10]); ctx.lineWidth = 6.5; ctx.globalAlpha = .6; ctx.strokeStyle = '#fffaf0';
-    for (const p of paths.values()) ctx.stroke(p);          // contorno claro por baixo (aparece em qualquer chão)
-    ctx.lineWidth = 4; ctx.globalAlpha = .85;
-    for (const [c, p] of paths) { ctx.strokeStyle = c; ctx.stroke(p); }
-    ctx.restore();
+    return paths;
   }
   drawUnder(ctx, t, dt, cam) {
     if (cam) this.drawAreaBorders(ctx, cam);
@@ -1245,7 +1314,7 @@ export class WorldScene {
         if (raid) pill(ctx, '⚔ Sob ataque!', p.x, top - 46 - Math.abs(Math.sin(t * 4)) * 4, { size: 16, bg: 'rgba(150,30,30,.92)', border: '#ff8a7a' });
         if (g) pill(ctx, `🛡 ${g}`, p.x + 90, top - 16, { size: 15, border: '#9fd0ff', bg: 'rgba(29,79,143,.9)' });
       } else if (c.rivalTower && c.building === c.rivalTower) {
-        const b = c.rivalTower, seat = this.towerSeat[c.slot], color = RIVAL_COLORS[seat], top = b.y - b.baseY + 10, g = c.guards.filter(u => u.alive).length;
+        const b = c.rivalTower, seat = this.towerSeat[c.slot], color = RIVAL_COLORS[seat], top = b.y - b.baseY + 10, g = Object.values(this.campGuardCounts(c)).reduce((s, n) => s + n, 0);
         if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, 100, b.hp / b.maxHp);
         pill(ctx, `🏰 ${this.seatName(seat)}${g ? ` · 🛡 ${g}` : ''}`, b.x, top - 24, { size: 15, border: COLORS[color]?.color, bg: 'rgba(90,24,20,.9)' });
         const ls = this.lockedBy(c);
@@ -1342,10 +1411,10 @@ export class WorldScene {
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, cy, 44 * k, 0, Math.PI * 2); ctx.fill();
       }
       if (img) {
-        if (fog) { ctx.globalAlpha = .75; ctx.filter = 'grayscale(1) brightness(.9)'; }
+        if (fog) ctx.globalAlpha = .75;
         if (hot) { ctx.shadowColor = '#fff6c0'; ctx.shadowBlur = 16 * k; }
-        ctx.drawImage(img, f.x - S / 2, cy - S / 2, S, S);
-        ctx.filter = 'none'; ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+        ctx.drawImage(fog ? tinted(img, 'grayscale(1) brightness(.9)') : img, f.x - S / 2, cy - S / 2, S, S);
+        ctx.shadowBlur = 0; ctx.globalAlpha = 1;
       }
       if (!fog) {
         ctx.font = `800 ${Math.round(11 * k)}px "Fredoka", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';

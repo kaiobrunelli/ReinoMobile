@@ -1,5 +1,6 @@
 // Estado persistente do jogador e todas as regras de economia:
 // obras com tempo, produção dos geradores, fila de treino, melhorias de unidade e salvamento.
+import { MISSIONS, DAILY } from './config.js';
 import { BUILDINGS, UNITS, MILITARY, START, AREA, WORLD_VERSION, RECIPES, recipeCost, IRON_PRICE, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNIT_UPGRADE_COST, SKILLS, skillBonus, MYTHIC, MYTHIC_DROP, socketsOf, buildPerks, trainTimeOf, queueMaxOf, CRAFT_QUEUE, RAID, HERO, HERO_TALENTS, talentPerks, mergePerks, unitStats, afterDefense, HERO_STATS, GEAR, ASCEND, HERO_SKILLS, SANCTUARY, DUNGEON, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, STABLE_XP, MYTH_DISCOUNT, VILLAGE_MAP, VILLAGE_SHIFT } from './config.js';
 
 const SAVE_KEY = 'reino.vila.v1';
@@ -12,7 +13,7 @@ export class GameState {
     this.emit = () => {};
     this.reset();
     this.load();
-    this.emit = events;
+    this.emit = (t, p) => { this.missionEvent(t, p); events(t, p); };
   }
 
   reset() {
@@ -42,6 +43,8 @@ export class GameState {
     this.sanct = null;              // Santuário: { start, end, last, acc } enquanto o herói treina
     this.dungeon = { energy: DUNGEON.energyMax, acc: 0, best: 0 };   // herói comandante: nível, XP, talentos, ferido até
     this.crystals = {};             // cristais do mundo já coletados: índice → quando brota de novo (tempo do jogo)
+    this.daily = null;              // missões do dia: { day, list: [{ id, goal, n, done, claimed, reward }], chest }
+    this.notes = []; this.notesSeen = 0;   // notificações (mais nova primeiro) e até quando o jogador já viu
     this.nextRaid = null;           // quando pode vir o próximo contra-ataque às minas (tempo do jogo)
     this._bonus = null;
     this.addHero('aldren');
@@ -325,6 +328,68 @@ export class GameState {
   /* ---------------- consultas ---------------- */
   get castle() { return this.buildings.find(b => b.type === 'castle'); }
   get castleLevel() { return this.castle.level; }
+
+  /* ---------------- missões diárias ---------------- */
+  dayKey(d = new Date()) { return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
+  /** missões de hoje (sorteia na virada do dia) */
+  ensureDaily() {
+    const day = this.dayKey();
+    if (this.daily?.day === day) return this.daily;
+    let seed = [...day].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) ^ ((this.slot ?? 0) * 977);
+    const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
+    const lv = this.castleLevel, tier = lv >= 2 ? 1 : 0, k = 1 + .5 * (lv - 1);
+    const pool = Object.keys(MISSIONS).filter(id => { const m = MISSIONS[id]; return (!m.castle || lv >= m.castle) && (!m.needs || this.buildings.some(b => b.type === m.needs && b.level > 0)); });
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    this.daily = { day, chest: false, list: pool.slice(0, DAILY.count).map(id => ({ id, goal: MISSIONS[id].goal[tier], n: 0, done: false, claimed: false,
+      reward: Object.fromEntries(Object.entries(MISSIONS[id].reward).map(([r, v]) => [r, r === 'gems' || r === 'seal' ? v : Math.round(v * k)])) })) };
+    return this.daily;
+  }
+  /** avança as missões do tipo kind */
+  mission(kind, n = 1) {
+    const D = this.ensureDaily();
+    for (const m of D.list) if (m.id === kind && !m.done) {
+      m.n = Math.min(m.goal, m.n + n);
+      if (m.n >= m.goal) { m.done = true; this.emit('missionDone', m); }
+    }
+  }
+  /** eventos do jogo que contam para missões */
+  missionEvent(t, p) {
+    if (t === 'collect') this.mission('collect');
+    else if (t === 'trained') this.mission('train');
+    else if (t === 'built') this.mission('build');
+    else if (t === 'crafted' && p?.id !== 'iron') this.mission('craft', p?.n ?? 1);
+    else if (t === 'researched') this.mission('research');
+    else if (t === 'learned') this.mission('learn');
+    else if (t === 'areaPay') this.mission('income');
+    else if (t === 'dungeon') this.mission('dungeon');
+    else if (t === 'heroWounded') this.notify('heart_wings', 'Seu herói foi ferido e voltou para a vila', 'red');
+    else if (t === 'missionDone') this.notify(MISSIONS[p.id].icon, `Missão concluída: ${MISSIONS[p.id].name}. Resgate a recompensa em Missões`, 'gold');
+  }
+  payReward(rw) { for (const [r, v] of Object.entries(rw)) { if (r === 'gems') this.gems += v; else this.res[r] = (this.res[r] ?? 0) + v; } }
+  claimMission(i) {
+    const m = this.ensureDaily().list[i];
+    if (!m) return 'Missão não encontrada';
+    if (m.claimed) return 'Recompensa já resgatada';
+    if (!m.done) return `Falta pouco: ${m.n}/${m.goal}`;
+    m.claimed = true; this.payReward(m.reward); this.save?.();
+    return '';
+  }
+  claimChest() {
+    const D = this.ensureDaily();
+    if (D.chest) return 'O baú de hoje já foi aberto';
+    if (!D.list.every(m => m.claimed)) return 'Resgate todas as missões de hoje para abrir o baú';
+    D.chest = true; this.payReward(DAILY.chest); this.save?.();
+    return '';
+  }
+  get questReady() { const D = this.ensureDaily(); return D.list.filter(m => m.done && !m.claimed).length + (!D.chest && D.list.every(m => m.claimed) ? 1 : 0); }
+
+  /* ---------------- notificações ---------------- */
+  notify(icon, text, kind = 'info') {
+    this.notes.unshift({ t: Date.now(), icon, text, kind });
+    if (this.notes.length > 40) this.notes.length = 40;
+    this.emit('note', this.notes[0]);
+  }
+  get notesUnread() { return this.notes.filter(n => n.t > this.notesSeen).length; }
   count(type) { return this.buildings.filter(b => b.type === type).length; }
   limit(type) { return BUILDINGS[type].limit[this.castleLevel - 1] ?? 0; }
   busyBuilders() { return this.buildings.filter(b => b.build).length; }
@@ -610,6 +675,7 @@ export class GameState {
         v: 1, map: VILLAGE_MAP, savedAt: Date.now(), now: this.now, nextId: this.nextId, res: this.res, army: this.army, away: this.away,
         unitLevel: this.unitLevel, research: this.research, camps: this.camps, stats: this.stats, gems: this.gems, skills: this.skills, towers: this.towers, areaCtl: this.areaCtl, world: WORLD_VERSION, slot: this.slot,
         garrison: this.garrison, nextRaid: this.nextRaid, crystals: this.crystals, heroes: this.heroes, heroSel: this.heroSel, nextHeroId: this.nextHeroId, items: this.items, mythic: this.mythic, sockets: this.sockets, frags: this.frags, tavern: this.tavern, sanct: this.sanct, dungeon: this.dungeon,
+        daily: this.daily, notes: this.notes, notesSeen: this.notesSeen,
         buildings: this.buildings.map(({ id, type, tx, ty, level, build, stored, queue, train, craftQ, craft }) => ({ id, type, tx, ty, level, build, stored, queue, train, craftQ, craft })),
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -623,7 +689,7 @@ export class GameState {
       now: data.now, nextId: data.nextId, res: { ...this.res, ...data.res }, unitLevel: { ...this.unitLevel, ...data.unitLevel }, research: data.research,
       camps: data.camps ?? {}, stats: data.stats ?? this.stats, gems: data.gems ?? 0, skills: data.skills ?? {}, towers: data.towers ?? {}, areaCtl: data.areaCtl ?? {},
       garrison: data.garrison ?? {}, nextRaid: data.nextRaid ?? null, crystals: data.crystals ?? {}, sanct: data.sanct ?? null, dungeon: { ...this.dungeon, ...data.dungeon },
-      slot: data.slot ?? 0,
+      slot: data.slot ?? 0, daily: data.daily ?? null, notes: data.notes ?? [], notesSeen: data.notesSeen ?? 0,
     });
     this._bonus = null;
     // mundo novo (territórios): o progresso do mundo antigo recomeça · a vila, tropas e heróis continuam

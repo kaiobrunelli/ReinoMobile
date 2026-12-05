@@ -1,11 +1,14 @@
 // HUD em DOM com as peças de interface do Tiny Swords: recursos, painéis de prédio/acampamento,
 // loja de construção, melhorias de tropa (Nv 1–3), envio de marcha e minimapa do mundo.
-import { gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT,
+import { QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT,
   BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag } from './config.js';
 import { A } from './assets.js';
 import { mix } from './sound.js';
 
 const $ = s => document.querySelector(s);
+/** texto/visibilidade só quando mudam: escrever o mesmo valor a cada quadro refaz estilo e layout da página inteira */
+const setText = (el, v) => { v = String(v); if (el && el.textContent !== v) el.textContent = v; };
+const setHidden = (el, h) => { h = !!h; if (el && el.hidden !== h) el.hidden = h; };
 const fmt = n => n >= 10000 ? (n / 1000).toFixed(1) + 'k' : String(Math.floor(n));
 const heroShort = def => HEROES[def].name.replace(/^(Sir|Irmã|Mestre|Rainha|Lady)\s+/, '').split(' ')[0];
 const costHtml = (c, st) => Object.entries(c ?? {}).map(([k, v]) =>
@@ -47,7 +50,7 @@ export function levelInfo(type, lv) {
   return [];
 }
 /* ícones da barra de ações: recorte [x, y, w, h] dos círculos em assets/ui/action-icons.webp (2000×2000) */
-const ACTION_UIC = { build: 'market', upgrades: 'swords', skills: 'book_star', collect: 'gold_bag', world: 'compass', village: 'crown', heroes: 'helmet' };
+const ACTION_UIC = { build: 'market', upgrades: 'swords', skills: 'book_star', collect: 'gold_bag', world: 'compass', village: 'crown', heroes: 'q:helmet_wings', quests: 'q:checklist' };
 const ACTION_SHEET = 'assets/ui/action-icons.webp';
 const ACTION_ICONS = {
   build:    [832, 828, 333, 342],   // casinha
@@ -68,7 +71,7 @@ export class HUD {
     document.querySelectorAll('[data-icon]').forEach(el => { el.src = ICON(el.dataset.icon); el.alt = ''; });
     document.querySelectorAll('[data-uic]').forEach(el => { el.src = UIC(el.dataset.uic); el.alt = ''; });
     // barra de ações: botão redondo de madeira (CSS) com o ícone novo no meio
-    document.querySelectorAll('[data-aicon]').forEach(el => { el.innerHTML = `<img class="aic" src="${UIC(ACTION_UIC[el.dataset.aicon])}" alt="">`; });
+    document.querySelectorAll('[data-aicon]').forEach(el => { const v = ACTION_UIC[el.dataset.aicon]; el.innerHTML = `<img class="aic" src="${v.startsWith('q:') ? QIC(v.slice(2)) : UIC(v)}" alt="">`; });
     this.portraits = [];            // canvases animados {ctx, team, type, anim}
     this.noticeTimer = 0;
     this.panelKey = null;
@@ -81,6 +84,23 @@ export class HUD {
     $('#btnUpgrades').addEventListener('click', () => this.openUpgrades());
     $('#btnCollect').addEventListener('click', () => game.collectAll());
     $('#btnSkills').addEventListener('click', () => this.openSkills());
+    $('#btnHeroes').addEventListener('click', () => this.openHero());
+    $('#btnQuests').addEventListener('click', () => this.openQuests());
+    $('#btnNotes').addEventListener('click', () => this.openNotes());
+    $('#questBody').addEventListener('click', e => {
+      const st = this.g.state, q = e.target.closest('[data-qclaim]');
+      if (q) {
+        const m = st.ensureDaily().list[+q.dataset.qclaim], why = st.claimMission(+q.dataset.qclaim);
+        if (why) this.notice(why, 'red'); else { this.g.doneSfx?.play(); this.notice(`Recompensa de ${MISSIONS[m.id].name} resgatada!`, 'gold'); this.fillQuests(); }
+        return;
+      }
+      if (e.target.closest('[data-qchest]')) { const why = st.claimChest(); if (why) this.notice(why, 'red'); else { this.g.doneSfx?.play(); this.notice('🎁 Baú do dia aberto!', 'gold', 4000); this.fillQuests(); } }
+    });
+    // dica flutuante: some assim que o mouse sai do que a abriu (antes ficava presa em alguns quadros)
+    document.addEventListener('pointermove', e => {
+      if (!this.tipId || e.target === $('#game')) return;
+      if (!e.target.closest?.('[data-skill],[data-upgrade],[data-research],[data-trow],[data-tvhero],[data-hsel]')) this.hideSkillTip();
+    });
     $('#skillTree').addEventListener('click', e => {
       const tab = e.target.closest('[data-sbranch]');   // navegação lateral: troca o ramo mostrado
       if (tab) { this.skillBranch = tab.dataset.sbranch; this.hideSkillTip(); this.fillSkills(); return; }
@@ -227,9 +247,12 @@ export class HUD {
   drawPortraits(t) {
     this.portraits = this.portraits.filter(p => p.c.isConnected);
     for (const p of this.portraits) {
-      if (!p.c.offsetParent || (p.still && p.done)) continue;
+      if (p.still && p.done) continue;
       const s = A.units[p.team][p.type].idle, f = p.still ? 0 : Math.floor((t + p.t) * s.fps) % s.n;
-      if (p.still) { if (!s.img.complete) continue; p.done = true; }
+      if (!p.still && p.f === f) continue;                 // mesmo quadro da animação: nada a redesenhar
+      if (!p.c.offsetParent) continue;
+      if (p.still) { if (s.img.complete === false) continue; p.done = true; }
+      p.f = f;
       const mon = UNITS[p.type]?.monster, size = p.type === 'lancer' || p.type === 'hero' ? 150 : p.type === 'wizard' ? 116 : mon ? (UNITS[p.type].boss ? 160 : 92) : 104, g = p.ctx;
       g.imageSmoothingEnabled = false;
       g.clearRect(0, 0, p.c.width, p.c.height);
@@ -308,6 +331,41 @@ export class HUD {
 
   /* ---------------- árvore de habilidades ---------------- */
   openSkills() { this.fillSkills(); this.show('#skills'); }
+
+  /* ---------------- missões diárias ---------------- */
+  openQuests() { this.fillQuests(); this.show('#quests'); }
+  fillQuests() {
+    const st = this.g.state, D = st.ensureDaily(), all = D.list.every(m => m.claimed);
+    const left = (() => { const n = new Date(), t = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1) - n, h = Math.floor(t / 36e5), m = Math.floor(t / 6e4) % 60; return `${h}h ${String(m).padStart(2, '0')}min`; })();
+    const split = rw => { const { gems = 0, ...res } = rw; return rewardTiles(res, gems); };
+    $('#questBody').innerHTML = `
+      <div class="qlist">${D.list.map((m, i) => { const Q = MISSIONS[m.id]; return `
+        <div class="qrow${m.done ? ' is-done' : ''}${m.claimed ? ' is-claimed' : ''}">
+          <img class="qrow__ic" src="${QIC(Q.icon)}" alt="">
+          <div class="qrow__main"><b>${Q.name}</b><small>${Q.txt(m.goal)}</small>
+            <div class="qbar"><i style="width:${m.n / m.goal * 100}%"></i><span>${m.n} / ${m.goal}</span></div></div>
+          <div class="qrow__rw rtiles">${split(m.reward)}</div>
+          <button class="sbtn qrow__btn${m.done && !m.claimed ? ' is-ready' : ''}" data-qclaim="${i}"${m.done && !m.claimed ? '' : ' disabled'}>${m.claimed ? '✓ Resgatado' : m.done ? 'Resgatar' : 'Em andamento'}</button>
+        </div>`; }).join('')}</div>
+      <div class="qchest${D.chest ? ' is-open' : all ? ' is-ready' : ''}">
+        <img src="${QIC(DAILY.chestIcon)}" alt="">
+        <div><b>Baú do dia</b><small>${D.chest ? 'Aberto! Volte amanhã.' : `Resgate as ${D.list.length} missões para abrir (${D.list.filter(m => m.claimed).length}/${D.list.length})`}</small></div>
+        <div class="rtiles">${split(DAILY.chest)}</div>
+        <button class="sbtn qrow__btn${all && !D.chest ? ' is-ready' : ''}" data-qchest${all && !D.chest ? '' : ' disabled'}>${D.chest ? '✓ Aberto' : 'Abrir'}</button>
+      </div>
+      <p class="qnext">⏳ Novas missões em <b>${left}</b></p>`;
+    this.questKey = JSON.stringify(D);
+  }
+
+  /* ---------------- notificações ---------------- */
+  openNotes() { this.fillNotes(); this.show('#notes'); const st = this.g.state; st.notesSeen = Date.now(); }
+  fillNotes() {
+    const st = this.g.state, ago = t => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? 'agora' : s < 3600 ? `há ${Math.floor(s / 60)} min` : s < 86400 ? `há ${Math.floor(s / 3600)} h` : `há ${Math.floor(s / 86400)} d`; };
+    $('#notesBody').innerHTML = st.notes.length ? `<div class="nlist">${st.notes.map(n => `
+      <div class="nrow nrow--${n.kind}${n.t > st.notesSeen ? ' is-new' : ''}"><img src="${QIC(n.icon)}" alt=""><span>${n.text}</span><small>${ago(n.t)}</small></div>`).join('')}</div>`
+      : '<p class="hero-note">Nada por aqui ainda. Ataques às suas torres, missões concluídas e achados raros aparecem aqui.</p>';
+  }
+  bumpNotes() { const b = $('#btnNotes'); b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); if ($('#notes').classList.contains('show')) this.fillNotes(); }
   /** recorte de um ícone da folha skill-icons.webp como fundo CSS, em um quadrado de "size" px */
   skillIcon(box, size) {
     const [sh, x, y, w, h] = box, side = Math.max(w, h) * 1.06, k = size / side;
@@ -415,7 +473,7 @@ export class HUD {
           ${reqs.map(q => `<span class="${q.ok ? 'ok' : 'bad'}">${q.ok ? '✓' : '✕'} Exige ${SKILLS[q.r].name} nível ${q.lv}</span>`).join('')}
         </div>
         ${!gemsOk ? '<p class="stip__hint">Sem gemas suficientes: ataque acampamentos no <b>Mundo</b> — todo acampamento destruído dá gemas.</p>' : ''}
-        ${gemsOk && reqOk ? '<p class="stip__go">Clique para aprender</p>' : ''}`}`;
+        ${gemsOk && reqOk ? '<p class="stip__go">👆 Clique na habilidade para aprender</p>' : ''}`}`;
     this.placeTip(node.querySelector('.snode__dia').getBoundingClientRect());
   }
   /** mostra o popup ao lado do retângulo r (direita → esquerda → embaixo → em cima) */
@@ -461,7 +519,7 @@ export class HUD {
           <span class="ok">⏱ ${BUILD_TIME}s depois que o construtor chegar</span>
           ${why && why !== 'Recursos insuficientes' ? `<span class="bad">✕ ${why}</span>` : ''}
         </div>
-        ${hover ? '<p class="stip__hint">Clique no prédio para melhorar ou treinar.</p>' : why ? '' : '<p class="stip__go">Clique para melhorar</p>'}`}`;
+        ${hover ? '<p class="stip__hint">Clique no prédio para melhorar ou treinar.</p>' : why ? '' : '<p class="stip__go">👆 Clique em Melhorar para subir de nível</p>'}`}`;
     this.placeTip(rect);
   }
   /** popup ao passar o mouse num prédio da vila (fica preso no prédio, não segue o mouse) */
@@ -481,7 +539,7 @@ export class HUD {
           <div><b>Cristal arcano</b><small>Brota nos campos do mundo</small></div></div>
         <p class="stip__desc">Leve para a <b>Ferraria</b>: a oficina lapida o cristal em <b>Gema arcana</b>, gasta para treinar <b>Magos</b>.</p>
         <div class="stip__stats"><div class="stip__row"><span class="k">Você tem</span><span class="v">${st.res.crystal ?? 0} cristal · ${st.res.arcane ?? 0} gema arcana</span></div></div>
-        ${ready ? `<p class="stip__go">Clique para coletar +${n} cristal${n > 1 ? 'is' : ''}</p>` : `<p class="stip__hint">Coletado. Brota de novo em <b>${left}s</b>.</p>`}`;
+        ${ready ? `<p class="stip__go">👆 Clique no cristal para coletar +${n} cristal${n > 1 ? 'is' : ''}</p>` : `<p class="stip__hint">Coletado. Brota de novo em <b>${left}s</b>.</p>`}`;
     }
     const cam = this.g.cams.world, cv = document.querySelector('#game').getBoundingClientRect();
     const a = cam.toScreen(cr.x - 34, cr.y - 70), b = cam.toScreen(cr.x + 34, cr.y);
@@ -509,7 +567,7 @@ export class HUD {
           <span class="ok">⏱ ${RESEARCH_TIME}s de pesquisa</span>
           ${why && why !== 'Recursos insuficientes' ? `<span class="bad">✕ ${why}</span>` : ''}
         </div>
-        ${why ? '' : '<p class="stip__go">Clique para melhorar</p>'}`}`;
+        ${why ? '' : '<p class="stip__go">👆 Clique em Melhorar para pesquisar</p>'}`}`;
     this.collectPortraits(this.skillTip);
     this.placeTip(btn.getBoundingClientRect());
   }
@@ -844,16 +902,19 @@ export class HUD {
           <p class="stip__hint">Os inimigos reocupam em <b>${Math.max(0, Math.ceil(c.deadUntil - st.now))}s</b>. Depois disso, ataque para capturar.</p>`;
       } else {
         const B = st.bonus(), loot = Object.fromEntries(Object.entries(c.def.loot).map(([k, v]) => [k, Math.round(v * (1 + B.loot))]));
-        const guards = Object.entries(c.def.guards).map(([t, n]) => `${n}× ${UNITS[t].label}`).join(' · ');
+        const cnt = W.campGuardCounts(c), col = W.campColor(c), riv = W.campInfo(c).rival, total = Object.values(cnt).reduce((s, n) => s + n, 0);
+        const guards = Object.entries(cnt).map(([t, n]) => `<span class="gchip gchip--tip" title="${UNITS[t].label}">${this.portrait(col, t, 40, 'pt', true)}<b>×${n}</b></span>`).join('');
         html = `<div class="stip__head"><span class="stip__thumb"><img src="${campImgUrl(c)}" alt=""></span>
-          <div><b>${campName(c)}</b><small><img class="uic" src="${badgeUrl(a)}" alt=""> ${a.name} · Nível ${c.level} · tropas Nv ${c.def.ulv}</small></div></div>
-          <p class="stip__desc">${guards}</p>
+          <div><b>${riv ? `🏰 Torre de ${riv}` : campName(c)}</b><small><img class="uic" src="${badgeUrl(a)}" alt=""> ${a.name} · Nível ${c.level}${riv ? '' : ` · tropas Nv ${c.def.ulv}`}</small></div></div>
+          <div class="stip__foes"><span class="k">Defensores · ${total}</span><div class="gchips">${guards || '<small>nenhuma tropa: só a torre</small>'}</div></div>`;
+        html += `
           <div class="stip__loot"><span class="k">Recompensas</span><div class="rtiles">${rewardTiles(loot, GEM_DROP[c.level])}</div></div>
           ${c.kind === 'tower' ? `<p class="stip__mine">🏰 <b>Torre de controle:</b> capture e ela vira sua. ${a.name} tem ${n} torres (${have} suas) — com ${need} a área é sua e rende <b>${pay}</b> a cada ${cyc} min.</p>`
             : c.def.monster ? `<p class="stip__mine">💀 <b>Covil de monstros:</b> criaturas fortes, saque e materiais melhores. Depois de destruído reaparece em outro lugar de ${a.name}.</p>`
             : `<p class="stip__desc">Inimigo errante: depois de destruído reaparece em outro lugar de ${a.name} — bom para saquear de novo.</p>`}`;
       }
       this.skillTip.innerHTML = html;
+      this.collectPortraits(this.skillTip);
     }
     this.placeTip(this.campRect(c));
   }
@@ -1019,12 +1080,12 @@ export class HUD {
             <div><b>Santuário das Mil Luas</b><small>${st.sanct ? 'Treinando · ' + mmss(st.sanct.end - st.now) : 'Treino do herói'}</small></div></div>
           <p class="stip__desc">O herói treina sozinho e ganha XP por segundo, mesmo com o jogo fechado. Pague com cristais por bloco de tempo.</p>
           <div class="stip__need"><span class="ok">Herói Nv ${st.hero.lv} / ${st.heroCap()}</span><span class="ok">+${num(st.sanctRate())} XP/s</span></div>
-          <p class="stip__go">Clique para abrir o Santuário</p>`
+          <p class="stip__go">👆 Clique no Santuário para abrir</p>`
         : `<div class="stip__head"><span class="stip__thumb"><img src="assets/buildings/masmorra.png" alt=""></span>
             <div><b>Masmorra Abissal</b><small>⚡ ${st.dungeon.energy}/${DUNGEON.energyMax} · recorde: andar ${st.dungeon.best ?? 0}</small></div></div>
           <p class="stip__desc">Herói + até ${DUNGEON.team} tropas descem andar por andar em batalhas automáticas. Drops raros para a Forja Mítica e a Ascensão.</p>
           <div class="stip__loot"><span class="k">Recompensas</span><div class="rtiles">${rewardTiles({ crystal: 'todo', bone: 'todo', star: '5º', abyss: '10º' })}</div></div>
-          <p class="stip__go">Clique para montar a expedição</p>`;
+          <p class="stip__go">👆 Clique na Masmorra para montar a expedição</p>`;
     }
     const cam = this.g.cams.world, cv = document.querySelector('#game').getBoundingClientRect(), b = s.b;
     const a = cam.toScreen(b.x - s.fw * 32, b.y - b.baseY + 20), c = cam.toScreen(b.x + s.fw * 32, b.y);
@@ -1179,7 +1240,7 @@ export class HUD {
 
   fillCamp() {
     const { c } = this.sel, info = this.g.world.campInfo(c), col = COLORS[c.color];
-    const guards = Object.entries(c.def.guards).map(([t, n]) => `<span class="gchip">${this.portrait(c.color, t, 44)}<b>×${n}</b></span>`).join('');
+    const W = this.g.world, guards = Object.entries(W.campGuardCounts(c)).map(([t, n]) => `<span class="gchip">${this.portrait(W.campColor(c), t, 44, 'pt', true)}<b>×${n}</b></span>`).join('');
     $('#panel').innerHTML = `
       <div class="pnl__head">
         <span class="pnl__img"><img src="${campImgUrl(c)}" alt=""></span>
@@ -1452,7 +1513,7 @@ export class HUD {
       : `<span class="mid">sem herói: um capitão leva só ${HERO.leadNoHero} tropas</span>`);
     const B = st.marchBonus(this.marchCounts, H);
     const mine = MILITARY.reduce((s, t) => { const u = t === 'hero' ? st.heroStats(H, B) : unitStats(t, st.unitLevel[t], B); return s + this.marchCounts[t] * (u.hp * (1 + u.def / 20) + (u.dmg ?? u.heal) * 6 / u.cd * UNITS[t].cd); }, 0);
-    const foe = Object.entries(c.def.guards).reduce((s, [t, n]) => { const u = unitStats(t, c.def.ulv); return s + n * (u.hp * (1 + u.def / 20) + (u.dmg ?? u.heal) * 6); }, 0) + c.def.hp * .5;
+    const foe = Object.entries(this.g.world.campGuardCounts(c)).reduce((s, [t, n]) => { const u = unitStats(t, c.def.ulv); return s + n * (u.hp * (1 + u.def / 20) + (u.dmg ?? u.heal) * 6); }, 0) + c.def.hp * .5;
     const k = mine / foe;
     $('#marchPower').innerHTML = `Sua força <b>${Math.round(mine)}</b> × Inimigo <b>${Math.round(foe)}</b> — `
       + (k >= 1.4 ? '<span class="ok">vitória provável</span>' : k >= .9 ? '<span class="mid">luta equilibrada</span>' : '<span class="bad">arriscado</span>');
@@ -1472,21 +1533,25 @@ export class HUD {
   update(t) {
     const st = this.g.state, mode = this.g.mode;
     this.rtsHint();
-    for (const r of ['gold', 'wood', 'meat', 'plank', 'iron', 'steel', 'crystal', 'arcane']) $(`#res-${r}`).textContent = fmt(st.res[r]);
-    $('#res-army').textContent = `${st.armyUsed({ queued: false })}/${st.capacity()}`;
-    $('#res-builders').textContent = `${st.freeBuilders()}/${BUILDERS}`;
-    $('#res-gems').textContent = st.gems;
+    for (const r of ['gold', 'wood', 'meat', 'plank', 'iron', 'steel', 'crystal', 'arcane']) setText($(`#res-${r}`), fmt(st.res[r]));
+    setText($('#res-army'), `${st.armyUsed({ queued: false })}/${st.capacity()}`);
+    setText($('#res-builders'), `${st.freeBuilders()}/${BUILDERS}`);
+    setText($('#res-gems'), st.gems);
     const learnable = Object.keys(SKILLS).filter(id => !st.learnCheck(id)).length;
-    $('#skillBadge').hidden = !learnable; $('#skillBadge').textContent = st.gems;
+    setHidden($('#skillBadge'), !learnable); setText($('#skillBadge'), st.gems);
+    const qr = st.questReady, nu = st.notesUnread;
+    setHidden($('#questBadge'), !qr); setText($('#questBadge'), qr);
+    setHidden($('#notesBadge'), !nu); setText($('#notesBadge'), nu > 9 ? '9+' : nu);
+    if ($('#quests').classList.contains('show') && this.questKey !== JSON.stringify(st.ensureDaily())) this.fillQuests();
     if ($('#skills').classList.contains('show') && this.skillKey !== st.gems + JSON.stringify(st.skills)) this.fillSkills();
     if ($('#hero').classList.contains('show') && this.heroKey !== this.heroStateKey()) this.fillHero();
-    $('#modeTitle').textContent = mode === 'village' ? `Sua Vila · Castelo Nv ${st.castleLevel}` : 'Mundo';
-    document.body.dataset.mode = mode;
+    setText($('#modeTitle'), mode === 'village' ? `Sua Vila · Castelo Nv ${st.castleLevel}` : 'Mundo');
+    if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
 
     // melhoria em andamento (chip no botão)
     const R = st.research, chip = $('#researchChip');
-    chip.hidden = !R;
-    if (R) chip.textContent = `${UNITS[R.type].label} Nv ${R.to} · ${Math.max(0, Math.ceil(R.end - st.now))}s`;
+    setHidden(chip, !R);
+    if (R) setText(chip, `${UNITS[R.type].label} Nv ${R.to} · ${Math.max(0, Math.ceil(R.end - st.now))}s`);
     if ($('#upgrades').classList.contains('show')) {
       const key = JSON.stringify([st.unitLevel, st.research?.type, st.castleLevel, st.skills]);
       if (key !== this.upgKey) this.fillUpgrades();
@@ -1522,7 +1587,7 @@ export class HUD {
       }).join('');
     }
     $('#btnMode').classList.toggle('has-badge', mode === 'village' && W.marches.length > 0);
-    if (mode === 'world') this.drawMini();
+    if (mode === 'world' && !(t - this.miniT < 1 / 15)) { this.miniT = t; this.drawMini(); }
   }
 
   /** quantitativo de tropas: na vila, em marcha e na fila de treino */
@@ -1530,9 +1595,9 @@ export class HUD {
     const st = this.g.state;
     const queued = Object.fromEntries(MILITARY.map(t => [t, 0]));
     for (const b of st.buildings) for (const t of [...b.queue, ...(b.train ? [b.train.type] : [])]) queued[t]++;
-    $('#troopsTotal').textContent = `${st.armyUsed({ queued: false })}/${st.capacity()}`;
+    setText($('#troopsTotal'), `${st.armyUsed({ queued: false })}/${st.capacity()}`);
     const n = [...this.g.village.vb.values()].filter(e => this.g.village.showBubble(e)).length;
-    $('#collectBadge').hidden = !n; $('#collectBadge').textContent = n;
+    setHidden($('#collectBadge'), !n); setText($('#collectBadge'), n);
 
     const key = MILITARY.map(t => [st.army[t], st.away[t] ?? 0, queued[t], st.unitLevel[t], st.garrisonTotal(t)].join(':')).join('|');
     const list = $('#troopsList');
