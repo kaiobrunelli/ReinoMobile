@@ -73,6 +73,12 @@ No Supabase: **SQL Editor → New query** → cole `server/supabase/mundo-compar
 Guarda de quem é cada torre e quando cada acampamento volta. As marchas dos outros jogadores chegam ao vivo pelo
 **Realtime** (canal `mundo-<id>`): em **Project Settings → Realtime**, deixe ligado **"Allow public access"** (vem ligado).
 
+## 7. Um alvo, um atacante
+
+No Supabase: **SQL Editor → New query** → cole `server/supabase/travar-alvo.sql` → **Run** (uma vez, depois do passo 6).
+Quem manda tropas para uma torre ou acampamento trava esse alvo: os outros jogadores não conseguem atacá-lo
+até a batalha acabar (ou 15 minutos, se o atacante sair do jogo).
+
 ---
 
 ## O que cada arquivo faz

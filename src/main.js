@@ -357,6 +357,8 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
       squads: (s, list) => game.world.remoteSquads(s, list),
       tower: (slot, s) => game.world.remoteTower(slot, s),
       camp: (slot, gen, until) => game.world.remoteCamp(slot, gen, until),
+      lock: (slot, s, until) => game.world.remoteLock(slot, s, until),
+      unlock: slot => game.world.remoteUnlock(slot),
     });
     game.cams = { village: new Camera(game.village), world: new Camera(game.world) };
     game.renderer = new Renderer(canvas);

@@ -135,15 +135,18 @@ export class Online {
   async fetchWorldState() {
     if (this.mode !== 'online' || !this.world) return null;
     const w = this.world.id;
-    const [t, c] = await Promise.all([
+    const [t, c, l] = await Promise.all([
       this.client.from('world_towers').select('slot, seat, owner').eq('world_id', w),
       this.client.from('world_camps').select('slot, gen, dead_until').eq('world_id', w),
+      this.client.from('world_targets').select('slot, seat, until').eq('world_id', w),
     ]);
+    const locks = {};
+    for (const r of l.data ?? []) locks[r.slot] = { seat: r.seat, until: Date.parse(r.until) };
     if (t.error || c.error) { console.warn('mundo compartilhado indisponível', t.error ?? c.error); this.sharedError = (t.error ?? c.error).message; return { seed: w, towers: {}, camps: {} }; }
     const towers = {}, camps = {};
     for (const r of t.data) if (r.owner) towers[r.slot] = r.seat;
     for (const r of c.data) camps[r.slot] = { gen: r.gen, until: r.dead_until ? Date.parse(r.dead_until) : 0 };
-    return { seed: w, towers, camps };
+    return { seed: w, towers, camps, locks };
   }
   /** canal ao vivo do mapa (Realtime broadcast): marchas, torres e acampamentos dos outros jogadores */
   joinChannel(handlers) {
@@ -152,11 +155,24 @@ export class Online {
     ch.on('broadcast', { event: 'squads' }, ({ payload }) => handlers.squads?.(payload.seat, payload.s ?? []))
       .on('broadcast', { event: 'tower' }, ({ payload }) => handlers.tower?.(payload.slot, payload.seat))
       .on('broadcast', { event: 'camp' }, ({ payload }) => handlers.camp?.(payload.slot, payload.gen, payload.until))
+      .on('broadcast', { event: 'lock' }, ({ payload }) => handlers.lock?.(payload.slot, payload.seat, payload.until))
+      .on('broadcast', { event: 'unlock' }, ({ payload }) => handlers.unlock?.(payload.slot))
       .subscribe(st => { this.live = st === 'SUBSCRIBED'; });
     this.channel = ch;
     const seat = this.world.seat, send = (event, payload) => { if (this.live) ch.send({ type: 'broadcast', event, payload }).catch(() => {}); };
     return {
       sendSquads: s => send('squads', { seat, s }),
+      /** true = alvo é seu · false = outro jogador chegou primeiro · null = sem servidor (deixa atacar) */
+      lockTarget: async slot => {
+        const { data, error } = await this.client.rpc('lock_target', { w: this.world.id, s: slot });
+        if (error) return null;
+        if (data) send('lock', { slot, seat, until: Date.now() + 15 * 60 * 1000 });
+        return !!data;
+      },
+      unlockTarget: async slot => {
+        await this.client.rpc('unlock_target', { w: this.world.id, s: slot });
+        send('unlock', { slot });
+      },
       claimTower: async slot => {
         const { data, error } = await this.client.rpc('claim_tower', { w: this.world.id, s: slot });
         if (!error && data) send('tower', { slot, seat });

@@ -101,6 +101,8 @@ export class WorldScene {
     const sh = state.shared;
     this.seed = sh?.seed ?? 0;
     this.towerSeat = {};   // torre → canto do OUTRO jogador que é dono dela
+    this.locks = { ...(sh?.locks ?? {}) };   // alvo → { seat, until(ms) } de quem está atacando
+    this.myLocks = new Set();                 // alvos que EU travei
     if (sh) {
       for (const k of Object.keys(state.towers)) if (sh.towers[k] !== this.slot) delete state.towers[k];
       for (const [k, seat] of Object.entries(sh.towers)) { if (seat === this.slot) state.towers[k] = true; else this.towerSeat[k] = seat; }
@@ -289,6 +291,22 @@ export class WorldScene {
     if (this.ready) for (let i = 0; i < 4; i++) this.effect('dust2', c.tower.x + (Math.random() - .5) * 90, c.tower.y - 20, { scale: 1.4 });
   }
   isOwnedTower(c) { return c.kind === 'tower' && !!this.state.towers[c.slot]; }
+  /** canto do OUTRO jogador que está atacando c agora (ou null) */
+  lockedBy(c) { const L = this.locks[c.slot]; return L && L.seat !== this.slot && L.until > Date.now() ? L.seat : null; }
+  remoteLock(slot, seat, until) { this.locks[slot] = { seat, until }; }
+  remoteUnlock(slot) { delete this.locks[slot]; }
+  /** cheguei depois: outro jogador travou o alvo primeiro */
+  lostLock(slot) {
+    this.myLocks.delete(slot);
+    const c = this.camps.find(k => k.slot === slot);
+    if (c) this.abortMarchesTo(c, 'Outro jogador já está atacando este alvo: suas tropas estão voltando');
+  }
+  /** trava os alvos das suas marchas e libera os que acabaram (chamado 2x por segundo) */
+  syncLocks() {
+    const want = new Set(this.marches.filter(m => m.phase === 'go' && m.camp && m.units.some(u => u.alive)).map(m => m.camp.slot));
+    for (const s of want) if (!this.myLocks.has(s)) { this.myLocks.add(s); this.net.lockTarget(s).then(ok => { if (ok === false) this.lostLock(s); }); }
+    for (const s of [...this.myLocks]) if (!want.has(s)) { this.myLocks.delete(s); this.net.unlockTarget(s); }
+  }
   /** hora real (ms) → relógio do jogo */
   wallToNow(ms) { return this.state.now + (ms - Date.now()) / 1000; }
   /** tira um acampamento do mapa sem recompensa (outro jogador destruiu) */
@@ -496,6 +514,8 @@ export class WorldScene {
     const total = Object.values(counts).reduce((s, n) => s + n, 0);
     if (!total) return 'Escolha pelo menos uma tropa';
     if (!camp.building) return 'Acampamento em ruínas';
+    const ls = this.lockedBy(camp);
+    if (ls != null) return `${this.seatName(ls)} já está atacando este alvo: espere a batalha acabar`;
     for (const [t, n] of Object.entries(counts)) if (t !== 'hero' && n > this.state.army[t]) return 'Tropas insuficientes';
     const cap = this.state.marchCap(counts, H);
     if (this.state.marchTroops(counts) > cap) return counts.hero ? `Liderança do herói: no máximo ${cap} tropas` : `Sem herói, um capitão leva no máximo ${cap} tropas`;
@@ -825,6 +845,7 @@ export class WorldScene {
       this.netT = .5;
       const pk = this.squadPacket();
       if (pk.length || this.sentSquads) this.net.sendSquads(pk);
+      this.syncLocks();
       this.sentSquads = pk.length > 0;
       const now = performance.now();
       for (const [k, g] of this.ghosts) if (now - g.seen > 4000) { for (const u of g.units) u.alive = false; this.ghosts.delete(k); }
@@ -1055,6 +1076,8 @@ export class WorldScene {
         const b = c.building, top = b.y - b.baseY + 10;
         if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, Math.min(160, b.radius * 1.2), b.hp / b.maxHp);
         pill(ctx, c.kind === 'tower' ? `🏰 Torre Nv ${c.level}` : c.def.monster ? `💀 Nv ${c.level}` : `⚔ Nv ${c.level}`, b.x, top - 24, { size: 16, border: c.kind === 'tower' ? '#ffd84a' : campTint(c) });
+        const ls = this.lockedBy(c);
+        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[RIVAL_COLORS[ls]]?.color, bg: 'rgba(90,24,20,.9)' });
       } else if (c.rivalTower) {
         const b = c.rivalTower, color = RIVAL_COLORS[this.towerSeat[c.slot]];
         pill(ctx, `🏰 ${this.seatName(this.towerSeat[c.slot])}`, b.x, b.y - 236, { size: 15, border: COLORS[color]?.color, bg: 'rgba(90,24,20,.9)' });

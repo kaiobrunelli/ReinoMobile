@@ -3531,6 +3531,8 @@ class WorldScene {
     const sh = state.shared;
     this.seed = sh?.seed ?? 0;
     this.towerSeat = {};   // torre → canto do OUTRO jogador que é dono dela
+    this.locks = { ...(sh?.locks ?? {}) };   // alvo → { seat, until(ms) } de quem está atacando
+    this.myLocks = new Set();                 // alvos que EU travei
     if (sh) {
       for (const k of Object.keys(state.towers)) if (sh.towers[k] !== this.slot) delete state.towers[k];
       for (const [k, seat] of Object.entries(sh.towers)) { if (seat === this.slot) state.towers[k] = true; else this.towerSeat[k] = seat; }
@@ -3719,6 +3721,22 @@ class WorldScene {
     if (this.ready) for (let i = 0; i < 4; i++) this.effect('dust2', c.tower.x + (Math.random() - .5) * 90, c.tower.y - 20, { scale: 1.4 });
   }
   isOwnedTower(c) { return c.kind === 'tower' && !!this.state.towers[c.slot]; }
+  /** canto do OUTRO jogador que está atacando c agora (ou null) */
+  lockedBy(c) { const L = this.locks[c.slot]; return L && L.seat !== this.slot && L.until > Date.now() ? L.seat : null; }
+  remoteLock(slot, seat, until) { this.locks[slot] = { seat, until }; }
+  remoteUnlock(slot) { delete this.locks[slot]; }
+  /** cheguei depois: outro jogador travou o alvo primeiro */
+  lostLock(slot) {
+    this.myLocks.delete(slot);
+    const c = this.camps.find(k => k.slot === slot);
+    if (c) this.abortMarchesTo(c, 'Outro jogador já está atacando este alvo: suas tropas estão voltando');
+  }
+  /** trava os alvos das suas marchas e libera os que acabaram (chamado 2x por segundo) */
+  syncLocks() {
+    const want = new Set(this.marches.filter(m => m.phase === 'go' && m.camp && m.units.some(u => u.alive)).map(m => m.camp.slot));
+    for (const s of want) if (!this.myLocks.has(s)) { this.myLocks.add(s); this.net.lockTarget(s).then(ok => { if (ok === false) this.lostLock(s); }); }
+    for (const s of [...this.myLocks]) if (!want.has(s)) { this.myLocks.delete(s); this.net.unlockTarget(s); }
+  }
   /** hora real (ms) → relógio do jogo */
   wallToNow(ms) { return this.state.now + (ms - Date.now()) / 1000; }
   /** tira um acampamento do mapa sem recompensa (outro jogador destruiu) */
@@ -3926,6 +3944,8 @@ class WorldScene {
     const total = Object.values(counts).reduce((s, n) => s + n, 0);
     if (!total) return 'Escolha pelo menos uma tropa';
     if (!camp.building) return 'Acampamento em ruínas';
+    const ls = this.lockedBy(camp);
+    if (ls != null) return `${this.seatName(ls)} já está atacando este alvo: espere a batalha acabar`;
     for (const [t, n] of Object.entries(counts)) if (t !== 'hero' && n > this.state.army[t]) return 'Tropas insuficientes';
     const cap = this.state.marchCap(counts, H);
     if (this.state.marchTroops(counts) > cap) return counts.hero ? `Liderança do herói: no máximo ${cap} tropas` : `Sem herói, um capitão leva no máximo ${cap} tropas`;
@@ -4255,6 +4275,7 @@ class WorldScene {
       this.netT = .5;
       const pk = this.squadPacket();
       if (pk.length || this.sentSquads) this.net.sendSquads(pk);
+      this.syncLocks();
       this.sentSquads = pk.length > 0;
       const now = performance.now();
       for (const [k, g] of this.ghosts) if (now - g.seen > 4000) { for (const u of g.units) u.alive = false; this.ghosts.delete(k); }
@@ -4485,6 +4506,8 @@ class WorldScene {
         const b = c.building, top = b.y - b.baseY + 10;
         if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, Math.min(160, b.radius * 1.2), b.hp / b.maxHp);
         pill(ctx, c.kind === 'tower' ? `🏰 Torre Nv ${c.level}` : c.def.monster ? `💀 Nv ${c.level}` : `⚔ Nv ${c.level}`, b.x, top - 24, { size: 16, border: c.kind === 'tower' ? '#ffd84a' : campTint(c) });
+        const ls = this.lockedBy(c);
+        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[RIVAL_COLORS[ls]]?.color, bg: 'rgba(90,24,20,.9)' });
       } else if (c.rivalTower) {
         const b = c.rivalTower, color = RIVAL_COLORS[this.towerSeat[c.slot]];
         pill(ctx, `🏰 ${this.seatName(this.towerSeat[c.slot])}`, b.x, b.y - 236, { size: 15, border: COLORS[color]?.color, bg: 'rgba(90,24,20,.9)' });
@@ -6566,15 +6589,18 @@ class Online {
   async fetchWorldState() {
     if (this.mode !== 'online' || !this.world) return null;
     const w = this.world.id;
-    const [t, c] = await Promise.all([
+    const [t, c, l] = await Promise.all([
       this.client.from('world_towers').select('slot, seat, owner').eq('world_id', w),
       this.client.from('world_camps').select('slot, gen, dead_until').eq('world_id', w),
+      this.client.from('world_targets').select('slot, seat, until').eq('world_id', w),
     ]);
+    const locks = {};
+    for (const r of l.data ?? []) locks[r.slot] = { seat: r.seat, until: Date.parse(r.until) };
     if (t.error || c.error) { console.warn('mundo compartilhado indisponível', t.error ?? c.error); this.sharedError = (t.error ?? c.error).message; return { seed: w, towers: {}, camps: {} }; }
     const towers = {}, camps = {};
     for (const r of t.data) if (r.owner) towers[r.slot] = r.seat;
     for (const r of c.data) camps[r.slot] = { gen: r.gen, until: r.dead_until ? Date.parse(r.dead_until) : 0 };
-    return { seed: w, towers, camps };
+    return { seed: w, towers, camps, locks };
   }
   /** canal ao vivo do mapa (Realtime broadcast): marchas, torres e acampamentos dos outros jogadores */
   joinChannel(handlers) {
@@ -6583,11 +6609,24 @@ class Online {
     ch.on('broadcast', { event: 'squads' }, ({ payload }) => handlers.squads?.(payload.seat, payload.s ?? []))
       .on('broadcast', { event: 'tower' }, ({ payload }) => handlers.tower?.(payload.slot, payload.seat))
       .on('broadcast', { event: 'camp' }, ({ payload }) => handlers.camp?.(payload.slot, payload.gen, payload.until))
+      .on('broadcast', { event: 'lock' }, ({ payload }) => handlers.lock?.(payload.slot, payload.seat, payload.until))
+      .on('broadcast', { event: 'unlock' }, ({ payload }) => handlers.unlock?.(payload.slot))
       .subscribe(st => { this.live = st === 'SUBSCRIBED'; });
     this.channel = ch;
     const seat = this.world.seat, send = (event, payload) => { if (this.live) ch.send({ type: 'broadcast', event, payload }).catch(() => {}); };
     return {
       sendSquads: s => send('squads', { seat, s }),
+      /** true = alvo é seu · false = outro jogador chegou primeiro · null = sem servidor (deixa atacar) */
+      lockTarget: async slot => {
+        const { data, error } = await this.client.rpc('lock_target', { w: this.world.id, s: slot });
+        if (error) return null;
+        if (data) send('lock', { slot, seat, until: Date.now() + 15 * 60 * 1000 });
+        return !!data;
+      },
+      unlockTarget: async slot => {
+        await this.client.rpc('unlock_target', { w: this.world.id, s: slot });
+        send('unlock', { slot });
+      },
       claimTower: async slot => {
         const { data, error } = await this.client.rpc('claim_tower', { w: this.world.id, s: slot });
         if (!error && data) send('tower', { slot, seat });
@@ -7107,6 +7146,8 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
       squads: (s, list) => game.world.remoteSquads(s, list),
       tower: (slot, s) => game.world.remoteTower(slot, s),
       camp: (slot, gen, until) => game.world.remoteCamp(slot, gen, until),
+      lock: (slot, s, until) => game.world.remoteLock(slot, s, until),
+      unlock: slot => game.world.remoteUnlock(slot),
     });
     game.cams = { village: new Camera(game.village), world: new Camera(game.world) };
     game.renderer = new Renderer(canvas);
