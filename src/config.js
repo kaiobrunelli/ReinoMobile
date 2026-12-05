@@ -597,21 +597,21 @@ export const ASCEND = [
 export const MATERIALS = ['bone', 'hide', 'shadow', 'shell', 'horn', 'star', 'abyss'];
 /* equipamento do herói: forjado com materiais. at = onde se forja (Ferraria ou Forja Mítica) · eff no herói
    hp/dmg = % · def/lead = valor · relíquias míticas mudam uma habilidade */
-export const GEAR_SLOTS = { weapon: ['🗡', 'Arma'], armor: ['🛡', 'Armadura'], banner: ['🚩', 'Estandarte'], relic: ['✨', 'Relíquia mítica'] };
+export const GEAR_SLOTS = { weapon: ['🗡', 'Arma', 'swords'], armor: ['🛡', 'Armadura', 'helmet'], banner: ['🚩', 'Estandarte', 'scroll_blue'], relic: ['✨', 'Relíquia mítica', 'star_gem'] };
 export const GEAR = {
-  boneSword:   { slot: 'weapon', name: 'Espada de Osso',      at: 'forge',  cost: { bone: 6, steel: 4 },                eff: { dmg: .10 } },
-  goblinBlade: { slot: 'weapon', name: 'Lâmina Goblin',       at: 'forge',  cost: { hide: 8, shadow: 4, steel: 8 },     eff: { dmg: .20 } },
-  bossAxe:     { slot: 'weapon', name: 'Machado do Chefe',    at: 'forge',  cost: { horn: 6, shell: 6, steel: 15 },     eff: { dmg: .35 } },
-  boneMail:    { slot: 'armor',  name: 'Couraça de Osso',     at: 'forge',  cost: { bone: 6, plank: 6 },                eff: { hp: .12 } },
-  shadowCloak: { slot: 'armor',  name: 'Manto Sombrio',       at: 'forge',  cost: { shadow: 8, hide: 6 },               eff: { hp: .20, def: 3 } },
-  shellPlate:  { slot: 'armor',  name: 'Placas de Casco',     at: 'forge',  cost: { shell: 10, steel: 10 },             eff: { hp: .35, def: 6 } },
-  hideBanner:  { slot: 'banner', name: 'Estandarte de Couro', at: 'forge',  cost: { hide: 6, wood: 200 },               eff: { lead: 4 } },
-  royalBanner: { slot: 'banner', name: 'Estandarte Real',     at: 'forge',  cost: { horn: 4, shadow: 6, gold: 800 },    eff: { lead: 10 } },
-  moonCrown:   { slot: 'relic',  name: 'Coroa das Mil Luas',  at: 'mythic', cost: { star: 3, abyss: 1, arcane: 20, gold: 3000, steel: 30 }, eff: { sanct: .5, rally: 1 },
+  boneSword:   { slot: 'weapon', icon: 'dagger', name: 'Espada de Osso',      at: 'forge',  cost: { bone: 6, steel: 4 },                eff: { dmg: .10 } },
+  goblinBlade: { slot: 'weapon', icon: 'sword_gem', name: 'Lâmina Goblin',       at: 'forge',  cost: { hide: 8, shadow: 4, steel: 8 },     eff: { dmg: .20 } },
+  bossAxe:     { slot: 'weapon', icon: 'axe', name: 'Machado do Chefe',    at: 'forge',  cost: { horn: 6, shell: 6, steel: 15 },     eff: { dmg: .35 } },
+  boneMail:    { slot: 'armor', icon: 'shield_wood',  name: 'Couraça de Osso',     at: 'forge',  cost: { bone: 6, plank: 6 },                eff: { hp: .12 } },
+  shadowCloak: { slot: 'armor', icon: 'helmet_red',  name: 'Manto Sombrio',       at: 'forge',  cost: { shadow: 8, hide: 6 },               eff: { hp: .20, def: 3 } },
+  shellPlate:  { slot: 'armor', icon: 'shield_lion',  name: 'Placas de Casco',     at: 'forge',  cost: { shell: 10, steel: 10 },             eff: { hp: .35, def: 6 } },
+  hideBanner:  { slot: 'banner', icon: 'scroll_blue', name: 'Estandarte de Couro', at: 'forge',  cost: { hide: 6, wood: 200 },               eff: { lead: 4 } },
+  royalBanner: { slot: 'banner', icon: 'scroll_magic', name: 'Estandarte Real',     at: 'forge',  cost: { horn: 4, shadow: 6, gold: 800 },    eff: { lead: 10 } },
+  moonCrown:   { slot: 'relic', icon: 'crown_jewel',  name: 'Coroa das Mil Luas',  at: 'mythic', cost: { star: 3, abyss: 1, arcane: 20, gold: 3000, steel: 30 }, eff: { sanct: .5, rally: 1 },
                  txt: 'Treino no Santuário com +50% de XP · o Estandarte do Rei cura o dobro' },
-  starLance:   { slot: 'relic',  name: 'Lança Estelar',       at: 'mythic', cost: { star: 5, horn: 6, steel: 40, gold: 2500 }, eff: { dmg: .10, charge: 1 },
+  starLance:   { slot: 'relic', icon: 'staff',  name: 'Lança Estelar',       at: 'mythic', cost: { star: 5, horn: 6, steel: 40, gold: 2500 }, eff: { dmg: .10, charge: 1 },
                  txt: '+10% ataque · a Carga Perfurante causa o dobro de dano e recarrega 30% mais rápido' },
-  abyssHeart:  { slot: 'relic',  name: 'Coração Abissal',     at: 'mythic', cost: { abyss: 3, shell: 8, arcane: 30, gold: 4000 }, eff: { hp: .25, duel: 1 },
+  abyssHeart:  { slot: 'relic', icon: 'heart_ruby',  name: 'Coração Abissal',     at: 'mythic', cost: { abyss: 3, shell: 8, arcane: 30, gold: 4000 }, eff: { hp: .25, duel: 1 },
                  txt: '+25% vida · no Desafio do Campeão o herói devolve 30% do dano que recebe' },
 };
 /* cristais míticos (assets/ui/crystals — tools/recortar-cristais.js). Cada território dominado tem chance de dar
@@ -643,6 +643,8 @@ export const AREA_CRYSTAL = {
 export const MYTHIC_DROP = .25;                                   // chance por pagamento do território
 export const mythicUrl = id => `assets/ui/crystals/${id}.png`;
 export const socketsOf = id => GEAR[id]?.at === 'mythic' ? 2 : 1;   // encaixes de cada peça
+/** ícone de um equipamento (cai no ícone do espaço) */
+export const gearIcon = id => `assets/ui/icons/${GEAR[id]?.icon ?? GEAR_SLOTS[GEAR[id]?.slot]?.[2] ?? 'chest'}.png`;
 /** texto curto do efeito de um equipamento */
 export const gearText = g => g.txt ?? Object.entries(g.eff).map(([k, v]) =>
   k === 'lead' ? `+${v} liderança` : k === 'def' ? `+${v} defesa` : `+${Math.round(v * 100)}% ${k === 'hp' ? 'vida' : 'ataque'}`).join(' · ');

@@ -28,13 +28,30 @@ class GhostUnit extends Entity {
     this.sheets = S[type] ?? S.warrior;
     this.anim = new Animator(this.sheets.idle, { offset: Math.random() });
     this.tx = x; this.ty = y; this.flip = false; this.atk = false;
+    this.vx = 0; this.vy = 0; this.at = performance.now();   // último pacote: posição, velocidade estimada e hora
+  }
+  /** novo pacote: estima a velocidade pelo pacote anterior (a marcha anda em linha entre um e outro) */
+  fix(x, y, atk) {
+    const now = performance.now(), gap = (now - this.at) / 1000;
+    if (atk) { this.vx = this.vy = 0; }
+    else if (gap > .05 && gap < 2) {
+      let vx = (x - this.tx) / gap, vy = (y - this.ty) / gap; const s = Math.hypot(vx, vy);
+      if (s > 400) { vx *= 400 / s; vy *= 400 / s; }
+      this.vx = this.vx * .3 + vx * .7; this.vy = this.vy * .3 + vy * .7;
+    } else { this.vx = this.vy = 0; }
+    this.tx = x; this.ty = y; this.atk = atk; this.at = now;
   }
   update(dt) {
-    const dx = this.tx - this.x, dy = this.ty - this.y, d = Math.hypot(dx, dy);
-    if (d > 500) { this.x = this.tx; this.y = this.ty; } else { const k = Math.min(1, dt * 5); this.x += dx * k; this.y += dy * k; }
-    const want = d > 8 ? this.sheets.run : this.atk ? (this.sheets.attack1 ?? this.sheets.idle) : this.sheets.idle;
+    // onde ele deve estar agora: último ponto + velocidade × tempo desde o pacote (até 0,8 s de previsão)
+    const age = Math.min(.8, (performance.now() - this.at) / 1000);
+    const px = this.tx + this.vx * age, py = this.ty + this.vy * age;
+    const dx = px - this.x, dy = py - this.y, d = Math.hypot(dx, dy);
+    if (d > 500) { this.x = px; this.y = py; } else { const k = Math.min(1, dt * 12); this.x += dx * k; this.y += dy * k; }
+    const moving = Math.hypot(this.vx, this.vy) > 15 || d > 12;
+    const want = moving && !this.atk ? this.sheets.run : this.atk ? (this.sheets.attack1 ?? this.sheets.idle) : this.sheets.idle;
     this.anim.play(want ?? this.sheets.idle); this.anim.update(dt);
-    if (Math.abs(dx) > 3) this.flip = dx < 0;
+    const fx = Math.abs(this.vx) > 10 ? this.vx : dx;
+    if (Math.abs(fx) > 3) this.flip = fx < 0;
   }
   draw(ctx) { this.anim.draw(ctx, this.x, this.y, { flip: this.flip }); }
 }
@@ -363,7 +380,7 @@ export class WorldScene {
       s.u.forEach(([type, x, y, atk], i) => {
         let u = g.units[i];
         if (!u || u.type !== type) { if (u) u.alive = false; u = g.units[i] = this.add(new GhostUnit(color, type, x, y)); u.type = type; }
-        u.tx = x; u.ty = y; u.atk = !!atk;
+        u.fix(x, y, !!atk);
       });
     }
     // marchas que esse jogador não mandou mais: acabaram
@@ -531,6 +548,7 @@ export class WorldScene {
       this.effect('dust1', u.x, u.y - 10, { scale: 1.2 });
     }
     this.marches.push(march);
+    this.netT = 0;
     return '';
   }
   recall(march) {
@@ -840,10 +858,10 @@ export class WorldScene {
     for (const a of this.areas) { const want = this.areaVisible(a) ? 0 : 1; this.fog[a.id] += Math.max(-dt / 2.5, Math.min(dt / 2.5, want - this.fog[a.id])); }
     if (vis.length > this.openN) this.hooks.notice(`☁ Novas terras reveladas: ${vis.filter(a => this.fog[a.id] > .5).map(a => a.name).join(', ')}`, 'gold', 5000);
     this.openN = vis.length;
-    // rede: manda suas marchas 2x por segundo · fantasmas sem notícia há 4 s somem
+    // rede: manda suas marchas 3x por segundo (o outro lado prevê o movimento entre pacotes) · fantasmas sem notícia há 4 s somem
     if (this.net && (this.netT -= dt) <= 0) {
-      this.netT = .5;
       const pk = this.squadPacket();
+      this.netT = pk.length ? 1 / 3 : .5;
       if (pk.length || this.sentSquads) this.net.sendSquads(pk);
       this.syncLocks();
       this.sentSquads = pk.length > 0;

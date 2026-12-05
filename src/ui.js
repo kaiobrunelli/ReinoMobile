@@ -1,12 +1,13 @@
 // HUD em DOM com as peças de interface do Tiny Swords: recursos, painéis de prédio/acampamento,
 // loja de construção, melhorias de tropa (Nv 1–3), envio de marcha e minimapa do mundo.
-import { UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT,
+import { gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT,
   BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag } from './config.js';
 import { A } from './assets.js';
 import { mix } from './sound.js';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n >= 10000 ? (n / 1000).toFixed(1) + 'k' : String(Math.floor(n));
+const heroShort = def => HEROES[def].name.replace(/^(Sir|Irmã|Mestre|Rainha|Lady)\s+/, '').split(' ')[0];
 const costHtml = (c, st) => Object.entries(c ?? {}).map(([k, v]) =>
   `<span class="cost${st && st.res[k] < v ? ' is-short' : ''}"><img src="${resIcon(k)}" alt="${RES_NAME[k]}">${v}</span>`).join('');
 /** recompensas em quadradinhos (popups): ícone no meio, quantidade no canto */
@@ -215,19 +216,20 @@ export class HUD {
   }
 
   /* ---------------- retratos animados ---------------- */
-  portrait(team, type, size = 64, cls = 'pt') {
-    return `<canvas class="${cls}" width="${size}" height="${size}" data-pteam="${team}" data-ptype="${type}"></canvas>`;
+  portrait(team, type, size = 64, cls = 'pt', still = false) {
+    return `<canvas class="${cls}" width="${size}" height="${size}" data-pteam="${team}" data-ptype="${type}"${still ? ' data-pstill' : ''}></canvas>`;
   }
   collectPortraits(root) {
     root.querySelectorAll('canvas[data-ptype]').forEach(c => {
-      this.portraits.push({ c, ctx: c.getContext('2d'), team: c.dataset.pteam, type: c.dataset.ptype, t: Math.random() * 3 });
+      this.portraits.push({ c, ctx: c.getContext('2d'), team: c.dataset.pteam, type: c.dataset.ptype, t: Math.random() * 3, still: 'pstill' in c.dataset });
     });
   }
   drawPortraits(t) {
     this.portraits = this.portraits.filter(p => p.c.isConnected);
     for (const p of this.portraits) {
-      if (!p.c.offsetParent) continue;
-      const s = A.units[p.team][p.type].idle, f = Math.floor((t + p.t) * s.fps) % s.n;
+      if (!p.c.offsetParent || (p.still && p.done)) continue;
+      const s = A.units[p.team][p.type].idle, f = p.still ? 0 : Math.floor((t + p.t) * s.fps) % s.n;
+      if (p.still) { if (!s.img.complete) continue; p.done = true; }
       const mon = UNITS[p.type]?.monster, size = p.type === 'lancer' || p.type === 'hero' ? 150 : p.type === 'wizard' ? 116 : mon ? (UNITS[p.type].boss ? 160 : 92) : 104, g = p.ctx;
       g.imageSmoothingEnabled = false;
       g.clearRect(0, 0, p.c.width, p.c.height);
@@ -578,12 +580,11 @@ export class HUD {
           ${h.stars ? `<p class="hero-note">★ ${h.stars}: habilidades ${Math.round((st.heroSkillPower() - 1) * 100)}% mais fortes</p>` : ''}
         </section>
         <section class="hx"><h4>Equipamento <small>Ferraria e Forja Mítica</small></h4>
-          <div class="hgear">${Object.entries(GEAR_SLOTS).map(([slot, [ic, nm]]) => { const g = GEAR[h.gear[slot]]; return `<div class="hslot${g ? ' is-on' : ''}${slot === 'relic' ? ' hslot--myth' : ''}">
-            <span>${ic}</span><div><small>${nm}</small><b>${g ? g.name : '— vazio —'}</b>${g ? `<small>${gearText(g)}</small>` : ''}</div>${g ? this.socketsHtml(h.gear[slot]) : ''}</div>`; }).join('')}</div>
+          <div class="hgear">${Object.entries(GEAR_SLOTS).map(([slot, [, nm, sic]]) => { const g = GEAR[h.gear[slot]]; return `<div class="hslot${g ? ' is-on' : ''}${slot === 'relic' ? ' hslot--myth' : ''}">
+            <span class="hslot__ic${g ? '' : ' is-empty'}"><img src="${g ? gearIcon(h.gear[slot]) : UIC(sic)}" alt=""></span><div><small>${nm}</small><b>${g ? g.name : '— vazio —'}</b>${g ? `<small>${gearText(g)}</small>` : ''}</div>${g ? `${this.socketsHtml(h.gear[slot])}<button class="hslot__off" data-equip="${h.gear[slot]}" title="Tirar (volta para a bolsa)">✕</button>` : ''}</div>`; }).join('')}</div>
           ${this.mythicHtml(h)}
-          ${st.items.length ? `<div class="hitems">${st.items.map(id => { const who = st.heroes.find(o => o !== h && Object.values(o.gear).includes(id));
-            return `<button class="hitem${Object.values(h.gear).includes(id) ? ' is-on' : ''}" data-equip="${id}" title="${gearText(GEAR[id])}">${GEAR_SLOTS[GEAR[id].slot][0]} ${GEAR[id].name}${who ? ` <small>(com ${HEROES[who.def].name.split(' ')[0]})</small>` : ''}</button>`; }).join('')}</div>
-            <p class="hero-note">Clique num item para vestir ou tirar.</p>` : '<p class="hero-note">Nenhum item ainda: os materiais vêm dos covis de monstros e da Masmorra.</p>'}
+          ${st.items.length ? `<h4>Bolsa de itens <small>clique para vestir ou tirar · pega de outro herói se ele estiver usando</small></h4><div class="hitems">${st.items.map(id => { const who = st.heroes.find(o => o !== h && Object.values(o.gear).includes(id)), on = Object.values(h.gear).includes(id);
+            return `<button class="hitem${on ? ' is-on' : ''}${who ? ' is-other' : ''}" data-equip="${id}" title="${gearText(GEAR[id])}"><img src="${gearIcon(id)}" alt=""><b>${GEAR[id].name}</b><small>${on ? '✓ vestido' : who ? `com ${heroShort(who.def)}` : 'na bolsa'}</small></button>`; }).join('')}</div>` : '<p class="hero-note">Nenhum item ainda: os materiais vêm dos covis de monstros e da Masmorra.</p>'}
         </section>
         <section class="hx"><h4>Ascensão <span class="hstars">${'★'.repeat(h.stars)}${'☆'.repeat(Math.max(0, st.heroMaxStars(h) - h.stars))}</span> <small>máximo ${st.heroMaxStars(h)}★ (${R.name})</small></h4>
           ${A ? `<p class="hero-note">No nível ${cap}: +10 níveis, +10% vida e ataque e habilidades 25% mais fortes${h.stars === 0 ? `. <b>Libera ${HERO_SKILLS[D.skills[2]]?.name ?? 'a 3ª habilidade'}.</b>` : '.'} Exige Castelo Nv ${A.castle}.</p>
@@ -625,7 +626,7 @@ export class HUD {
     $('#heroRoster').innerHTML = [...st.heroes].sort((a, b) => rank(b) - rank(a)).map(h => {
       const D = HEROES[h.def], ic = h.where === 'march' ? '⚔' : h.where === 'sanct' ? '🌙' : st.heroWounded(h) ? '🩹' : '';
       return `<button class="hrc rar-b--${D.rarity}${h.id === sel.id ? ' is-on' : ''}" data-hsel="${h.id}" title="${D.name} · ${RARITY[D.rarity].name}">
-        ${this.heroPortrait(h, 54, 'pt hrc__pt')}<b>${D.name.split(' ')[0]}</b><small>Nv ${h.lv}${h.stars ? ' ' + '★'.repeat(h.stars) : ''}</small>${ic ? `<i>${ic}</i>` : ''}</button>`;
+        ${this.heroPortrait(h, 54, 'pt hrc__pt')}<b>${heroShort(h.def)}</b><small>Nv ${h.lv}${h.stars ? ' ' + '★'.repeat(h.stars) : ''}</small>${ic ? `<i>${ic}</i>` : ''}</button>`;
     }).join('') + `<button class="hrc hrc--add" data-gotavern title="Recrutar heróis na Taverna"><span>🍺</span><b>Recrutar</b><small>na Taverna</small></button>`;
     this.collectPortraits($('#heroRoster'));
   }
@@ -1077,16 +1078,21 @@ export class HUD {
           <small class="fgc__can" data-fgcan="${id}"></small>
           <div class="fgc__btns">${[1, 5, 10].map(n => `<button class="sbtn craft__btn" data-craft="${id}:${n}">×${n}</button>`).join('')}<button class="sbtn craft__btn fgc__max" data-craft="${id}:max">Máx</button></div>
         </div>`).join('')}</div>` : '';
-    const gearCard = (id, g, at) => { const have = st.items.includes(id), who = st.heroes.find(h => Object.values(h.gear).includes(id)); return `
+    const gearCard = (id, g, at) => { const have = st.items.includes(id), who = st.heroes.find(h => Object.values(h.gear).includes(id)),
+        mine = st.heroes.length && st.hero.gear[g.slot] === id, hn = st.heroes.length ? heroShort(st.hero.def) : '';
+      const btns = !have ? `<button class="sbtn craft__btn" data-forgegear="${id}:${at}">Forjar</button>`
+        : `<span class="rcard__have">✓ ${who ? `Com ${heroShort(who.def)}` : 'Na bolsa'}</span>${st.heroes.length ? `<button class="sbtn craft__btn${mine ? ' is-red' : ''}" data-gearequip="${id}">${mine ? 'Tirar' : `Vestir em ${hn}`}</button>` : ''}`;
+      return `
         <div class="rcard rcard--gear${have ? ' is-have' : ''}${at === 'mythic' ? ' rcard--myth' : ''}">
+          <img class="rcard__ic rcard__ic--gear" src="${gearIcon(id)}" alt="">
           <b class="rcard__name">${g.name}</b>
           <small class="rcard__t">${gearText(g)}</small>
           <span class="rcard__in">${costHtml(st.gearCost(id), st)}</span>
-          <span class="rcard__btns">${have ? `<span class="rcard__have">✓ Forjado${who ? ` · com ${HEROES[who.def].name.split(' ')[0]}` : ''}</span>` : `<button class="sbtn craft__btn" data-forgegear="${id}:${at}">Forjar</button>`}</span>
+          <span class="rcard__btns">${btns}</span>
         </div>`; };
-    const gearCards = at => `<p class="pnl__note fg-note">${at === 'mythic' ? 'Relíquias caras que mudam uma habilidade do herói. Precisam dos drops raros da Masmorra.' : 'Equipamento dos heróis, feito com materiais dos covis de monstros. Depois de forjado, vista na janela dos Heróis.'}</p>`
-      + Object.entries(GEAR_SLOTS).filter(([slot]) => Object.values(GEAR).some(g => g.at === at && g.slot === slot)).map(([slot, [ic, nm]]) => `
-      <h4 class="pnl__sub">${ic} ${nm}</h4><div class="rgrid">${Object.entries(GEAR).filter(([, g]) => g.at === at && g.slot === slot).map(([id, g]) => gearCard(id, g, at)).join('')}</div>`).join('');
+    const gearCards = at => `<p class="pnl__note fg-note">${at === 'mythic' ? 'Relíquias caras que mudam uma habilidade do herói. Precisam dos drops raros da Masmorra.' : 'Equipamento dos heróis, feito com materiais dos covis de monstros. Depois de forjado, vista aqui no herói escolhido ou troque na janela dos Heróis.'}</p>`
+      + Object.entries(GEAR_SLOTS).filter(([slot]) => Object.values(GEAR).some(g => g.at === at && g.slot === slot)).map(([slot, [, nm, sic]]) => `
+      <h4 class="pnl__sub pnl__sub--ic"><img src="${UIC(sic)}" alt="">${nm}</h4><div class="rgrid">${Object.entries(GEAR).filter(([, g]) => g.at === at && g.slot === slot).map(([id, g]) => gearCard(id, g, at)).join('')}</div>`).join('');
     const tavern = d.tavern && r.level > 0 ? this.tavernHtml() : '';
     const gearTab = r.level > 0 && d.forge ? gearCards('forge') : '';   // Ferraria: aba própria
     const gear = r.level > 0 && d.mythic ? gearCards('mythic') : '';
@@ -1096,13 +1102,17 @@ export class HUD {
     const lockOf = t => UNITS[t].needs && !st.buildings.some(b => b.type === UNITS[t].needs && b.level > 0) ? `Construa a ${BUILDINGS[UNITS[t].needs].name}` : '';
     const train = d.trains && r.level > 0 ? `
       <div class="train">${d.trains.map(t => { const lock = lockOf(t); return `
-        <button class="tcard${lock ? ' is-locked' : ''}" data-train="${t}">
-          ${this.portrait(PLAYER, t, 56)}
-          <b>${UNITS[t].label} <i class="tcard__lv">Nv ${st.unitLevel[t]}</i></b>
-          ${statsHtml(unitStats(t, st.unitLevel[t], st.bonus()), 'ustats tcard__stats')}
-          <span class="tcard__cost">${costHtml(UNITS[t].cost, st)}</span>
-          <small><img src="${UIC('hourglass')}" alt="">${num(trainTimeOf(r))}s · ocupa ${UNITS[t].house}</small>
-          ${lock ? `<span class="tcard__lock">🔒 ${lock}</span>` : ''}
+        <button class="tcard tcard--row${lock ? ' is-locked' : ''}" data-train="${t}">
+          <span class="tcard__pt">${this.portrait(PLAYER, t, 64, 'pt', true)}</span>
+          <span class="tcard__main">
+            <b>${UNITS[t].label} <i class="tcard__lv">Nv ${st.unitLevel[t]}</i></b>
+            ${statsHtml(unitStats(t, st.unitLevel[t], st.bonus()), 'ustats tcard__stats')}
+            ${lock ? `<span class="tcard__lock">🔒 ${lock}</span>` : ''}
+          </span>
+          <span class="tcard__side">
+            <span class="tcard__cost">${costHtml(UNITS[t].cost, st)}</span>
+            <small><img src="${UIC('hourglass')}" alt="">${num(trainTimeOf(r))}s · ocupa ${UNITS[t].house}</small>
+          </span>
         </button>`; }).join('')}
       </div>
 
@@ -1205,10 +1215,15 @@ export class HUD {
       }
       const fm = el.closest('[data-form]');
       if (fm) { const why = st.formHero(fm.dataset.form); if (why) this.notice(why, 'red'); else { this.g.doneSfx?.play(); this.notice(`${HEROES[fm.dataset.form].name} entrou para a coleção!`, 'gold'); this.fillBuilding(); } return; }
+      const ge = el.closest('[data-gearequip]');
+      if (ge) {
+        const id = ge.dataset.gearequip, on = st.hero.gear[GEAR[id].slot] === id; st.equip(id); st.save?.();
+        this.notice(on ? `${GEAR[id].name} voltou para a bolsa` : `${heroShort(st.hero.def)} vestiu ${GEAR[id].name}`, 'gold'); this.fillBuilding(); return;
+      }
       const fg = el.closest('[data-forgegear]');
       if (fg) {
         const [id, at] = fg.dataset.forgegear.split(':'), why = st.forgeGear(id, at);
-        if (why) this.notice(why, 'red'); else { this.g.doneSfx?.play(); this.notice(`${GEAR[id].name} forjado! Veja na janela do Herói`, 'gold'); this.fillBuilding(); }
+        if (why) this.notice(why, 'red'); else { this.g.doneSfx?.play(); this.notice(`${GEAR[id].name} forjado!${st.heroes.length && Object.values(st.hero.gear).includes(id) ? ` ${heroShort(st.hero.def)} já está usando` : ' Está na bolsa'}`, 'gold'); this.fillBuilding(); }
         return;
       }
       if (el.closest('[data-openhero]')) { this.openHero(); return; }
