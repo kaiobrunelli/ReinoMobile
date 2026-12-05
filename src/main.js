@@ -338,6 +338,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     game.doneSfx = new OneShot(DONE_SRC, 0.195);  // construção ou melhoria concluída (15% + 30%)
     game.state = new GameState((t, p) => game.onState(t, p));
     if (seat) game.state.changeSlot(seat.seat);
+    game.state.shared = await game.online.fetchWorldState().catch(() => null);   // torres e acampamentos do mapa (iguais para todos)
     const hooks = name => ({
       notice: (txt, kind, ms) => game.hud?.notice(txt, kind, ms),
       gems: () => game.hud?.bumpGems(),
@@ -352,6 +353,11 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     game.village = new VillageScene(game.state, hooks('village'));
     game.world = new WorldScene(game.state, hooks('world'));
     game.world.setRivals(game.online.rivals);
+    game.world.net = game.online.joinChannel({
+      squads: (s, list) => game.world.remoteSquads(s, list),
+      tower: (slot, s) => game.world.remoteTower(slot, s),
+      camp: (slot, gen, until) => game.world.remoteCamp(slot, gen, until),
+    });
     game.cams = { village: new Camera(game.village), world: new Camera(game.world) };
     game.renderer = new Renderer(canvas);
     game.renderer.resize(Object.values(game.cams));

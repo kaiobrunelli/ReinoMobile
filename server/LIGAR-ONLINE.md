@@ -67,6 +67,12 @@ Cria as tabelas `worlds` e `world_players` e a função `join_world()`: ao entra
 livre de um mapa (0 noroeste · 1 nordeste · 2 sudoeste · 3 sudeste) e sempre volta para o mesmo. Mapa cheio → abre outro.
 Sem essa etapa o jogo funciona igual, só que sempre no canto noroeste e sem ver os outros jogadores.
 
+## 6. Mundo compartilhado
+
+No Supabase: **SQL Editor → New query** → cole `server/supabase/mundo-compartilhado.sql` → **Run** (uma vez, depois do passo 5).
+Guarda de quem é cada torre e quando cada acampamento volta. As marchas dos outros jogadores chegam ao vivo pelo
+**Realtime** (canal `mundo-<id>`): em **Project Settings → Realtime**, deixe ligado **"Allow public access"** (vem ligado).
+
 ---
 
 ## O que cada arquivo faz

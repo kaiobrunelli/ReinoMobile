@@ -131,6 +131,43 @@ export class Online {
     return this.rivals;
   }
 
+  /** estado compartilhado do mapa: { seed, towers: {slot: canto}, camps: {slot: {gen, until(ms)}} } · null sem servidor */
+  async fetchWorldState() {
+    if (this.mode !== 'online' || !this.world) return null;
+    const w = this.world.id;
+    const [t, c] = await Promise.all([
+      this.client.from('world_towers').select('slot, seat, owner').eq('world_id', w),
+      this.client.from('world_camps').select('slot, gen, dead_until').eq('world_id', w),
+    ]);
+    if (t.error || c.error) { console.warn('mundo compartilhado indisponível', t.error ?? c.error); this.sharedError = (t.error ?? c.error).message; return { seed: w, towers: {}, camps: {} }; }
+    const towers = {}, camps = {};
+    for (const r of t.data) if (r.owner) towers[r.slot] = r.seat;
+    for (const r of c.data) camps[r.slot] = { gen: r.gen, until: r.dead_until ? Date.parse(r.dead_until) : 0 };
+    return { seed: w, towers, camps };
+  }
+  /** canal ao vivo do mapa (Realtime broadcast): marchas, torres e acampamentos dos outros jogadores */
+  joinChannel(handlers) {
+    if (this.mode !== 'online' || !this.world) return null;
+    const ch = this.client.channel('mundo-' + this.world.id, { config: { broadcast: { self: false } } });
+    ch.on('broadcast', { event: 'squads' }, ({ payload }) => handlers.squads?.(payload.seat, payload.s ?? []))
+      .on('broadcast', { event: 'tower' }, ({ payload }) => handlers.tower?.(payload.slot, payload.seat))
+      .on('broadcast', { event: 'camp' }, ({ payload }) => handlers.camp?.(payload.slot, payload.gen, payload.until))
+      .subscribe(st => { this.live = st === 'SUBSCRIBED'; });
+    this.channel = ch;
+    const seat = this.world.seat, send = (event, payload) => { if (this.live) ch.send({ type: 'broadcast', event, payload }).catch(() => {}); };
+    return {
+      sendSquads: s => send('squads', { seat, s }),
+      claimTower: async slot => {
+        const { data, error } = await this.client.rpc('claim_tower', { w: this.world.id, s: slot });
+        if (!error && data) send('tower', { slot, seat });
+      },
+      killCamp: async (slot, secs) => {
+        const { data, error } = await this.client.rpc('kill_camp', { w: this.world.id, s: slot, secs });
+        if (!error && data) send('camp', { slot, gen: data, until: Date.now() + secs * 1000 });
+      },
+    };
+  }
+
   /* ---------- save da vila na nuvem (só com o servidor ligado) ---------- */
   /** envia o save local para a nuvem */
   async pushSave(json) {
