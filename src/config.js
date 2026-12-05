@@ -467,6 +467,7 @@ export const TOWER = {
 /* contra-ataques: de tempos em tempos um acampamento manda tropas contra uma torre sua.
    Sem defesa, a torre cai (os inimigos reocupam). Guarnição: tropas paradas na torre, fora do limite do exército. */
 export const RAID = {
+  enabled: false,   // neutros NÃO contra-atacam as torres do jogador (só jogadores poderão, na fase de ataques entre jogadores)
   first: 150, every: [170, 280],          // segundos até o 1º ataque e intervalo entre ataques
   army: level => ({ warrior: 1 + level, archer: Math.max(0, level - 1), lancer: level >= 3 ? 1 : 0 }),
   ulv: level => Math.min(3, Math.ceil(level / 2)),

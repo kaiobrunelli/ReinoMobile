@@ -59,7 +59,8 @@ export class Renderer {
   }
 
   resize(cams) {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    // telas de alta densidade (2x, 3x) desenhavam 4–9x mais pixels: a arte é pixelada, então 1 basta e fica bem mais leve
+    const dpr = 1;
     const w = this.c.clientWidth, h = this.c.clientHeight;
     this.c.width = Math.round(w * dpr); this.c.height = Math.round(h * dpr);
     this.dpr = dpr;

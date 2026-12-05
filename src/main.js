@@ -95,6 +95,20 @@ const game = {
   },
 };
 
+/* ---------------- medidor de desempenho (abra o jogo com ?fps no endereço ou aperte F9) ---------------- */
+const perf = { on: /[?&]fps/.test(location.search), n: 0, ms: 0, t0: 0, el: null };
+function perfMeter(now, ms) {
+  if (!perf.on) { if (perf.el) perf.el.hidden = true; return; }
+  if (!perf.el) { perf.el = document.createElement('div'); perf.el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;background:rgba(0,0,0,.75);color:#9f9;font:12px monospace;padding:4px 8px;border-radius:6px;pointer-events:none'; document.body.appendChild(perf.el); }
+  perf.el.hidden = false; perf.n++; perf.ms += ms;
+  if (now - perf.t0 > 1000) {
+    const W = game.world, vis = game.mode === 'world' ? W.entities.filter(e => game.renderer.visible(game.cam, e, 280)).length : 0;
+    perf.el.textContent = `${Math.round(perf.n * 1000 / (now - perf.t0))} fps · desenho ${(perf.ms / perf.n).toFixed(1)} ms · tela ${game.renderer.c.width}×${game.renderer.c.height} · zoom ${game.cam.zoom.toFixed(2)} · na tela ${vis}`;
+    perf.n = 0; perf.ms = 0; perf.t0 = now;
+  }
+}
+addEventListener('keydown', e => { if (e.key === 'F9') { perf.on = !perf.on; e.preventDefault(); } });
+
 /* ---------------- loop ---------------- */
 let last = performance.now(), saveT = 0;
 let cloudT = 0;
@@ -115,7 +129,9 @@ function frame(now) {
   game.mine.update(dt, inVillage && B.some(b => b.type === 'mine' && b.level > 0));
   game.marchSfx.update(dt, !inVillage && game.world.marching && !game.sound.fighting);   // só andando, não lutando
   game.cam.update(dt);
+  const d0 = performance.now();
   game.renderer.draw(game.scene, game.cam, dt, game.t);
+  perfMeter(now, performance.now() - d0);
   game.hud.update(game.t);
   if ((saveT += dt) > 3) { saveT = 0; game.state.save(); }
   if (game.online?.mode === 'online' && (cloudT += dt) > 60) { cloudT = 0; game.online.pushSave(localStorage.getItem('reino.vila.v1')).catch(() => {}); game.online.fetchRivals().then(l => l && game.world.setRivals(l)).catch(() => {}); }   // nuvem a cada minuto

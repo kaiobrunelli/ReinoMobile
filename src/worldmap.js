@@ -308,7 +308,7 @@ export class WorldScene {
   updateRaids(dt) {
     const st = this.state;
     const mine = this.camps.filter(c => this.isOwnedTower(c) && c.tower);
-    if (mine.length && st.nextRaid !== null && st.now >= st.nextRaid && !this.raids.length) {
+    if (RAID.enabled && mine.length && st.nextRaid !== null && st.now >= st.nextRaid && !this.raids.length) {
       const [a, b] = RAID.every;
       st.nextRaid = st.now + a + Math.random() * (b - a);
       this.startRaid(mine[Math.floor(Math.random() * mine.length)]);

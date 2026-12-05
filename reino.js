@@ -473,6 +473,7 @@ const TOWER = {
 /* contra-ataques: de tempos em tempos um acampamento manda tropas contra uma torre sua.
    Sem defesa, a torre cai (os inimigos reocupam). Guarnição: tropas paradas na torre, fora do limite do exército. */
 const RAID = {
+  enabled: false,   // neutros NÃO contra-atacam as torres do jogador (só jogadores poderão, na fase de ataques entre jogadores)
   first: 150, every: [170, 280],          // segundos até o 1º ataque e intervalo entre ataques
   army: level => ({ warrior: 1 + level, archer: Math.max(0, level - 1), lancer: level >= 3 ? 1 : 0 }),
   ulv: level => Math.min(3, Math.ceil(level / 2)),
@@ -2690,7 +2691,8 @@ class Renderer {
   }
 
   resize(cams) {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    // telas de alta densidade (2x, 3x) desenhavam 4–9x mais pixels: a arte é pixelada, então 1 basta e fica bem mais leve
+    const dpr = 1;
     const w = this.c.clientWidth, h = this.c.clientHeight;
     this.c.width = Math.round(w * dpr); this.c.height = Math.round(h * dpr);
     this.dpr = dpr;
@@ -3736,7 +3738,7 @@ class WorldScene {
   updateRaids(dt) {
     const st = this.state;
     const mine = this.camps.filter(c => this.isOwnedTower(c) && c.tower);
-    if (mine.length && st.nextRaid !== null && st.now >= st.nextRaid && !this.raids.length) {
+    if (RAID.enabled && mine.length && st.nextRaid !== null && st.now >= st.nextRaid && !this.raids.length) {
       const [a, b] = RAID.every;
       st.nextRaid = st.now + a + Math.random() * (b - a);
       this.startRaid(mine[Math.floor(Math.random() * mine.length)]);
@@ -6682,6 +6684,20 @@ const game = {
   },
 };
 
+/* ---------------- medidor de desempenho (abra o jogo com ?fps no endereço ou aperte F9) ---------------- */
+const perf = { on: /[?&]fps/.test(location.search), n: 0, ms: 0, t0: 0, el: null };
+function perfMeter(now, ms) {
+  if (!perf.on) { if (perf.el) perf.el.hidden = true; return; }
+  if (!perf.el) { perf.el = document.createElement('div'); perf.el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;background:rgba(0,0,0,.75);color:#9f9;font:12px monospace;padding:4px 8px;border-radius:6px;pointer-events:none'; document.body.appendChild(perf.el); }
+  perf.el.hidden = false; perf.n++; perf.ms += ms;
+  if (now - perf.t0 > 1000) {
+    const W = game.world, vis = game.mode === 'world' ? W.entities.filter(e => game.renderer.visible(game.cam, e, 280)).length : 0;
+    perf.el.textContent = `${Math.round(perf.n * 1000 / (now - perf.t0))} fps · desenho ${(perf.ms / perf.n).toFixed(1)} ms · tela ${game.renderer.c.width}×${game.renderer.c.height} · zoom ${game.cam.zoom.toFixed(2)} · na tela ${vis}`;
+    perf.n = 0; perf.ms = 0; perf.t0 = now;
+  }
+}
+addEventListener('keydown', e => { if (e.key === 'F9') { perf.on = !perf.on; e.preventDefault(); } });
+
 /* ---------------- loop ---------------- */
 let last = performance.now(), saveT = 0;
 let cloudT = 0;
@@ -6702,7 +6718,9 @@ function frame(now) {
   game.mine.update(dt, inVillage && B.some(b => b.type === 'mine' && b.level > 0));
   game.marchSfx.update(dt, !inVillage && game.world.marching && !game.sound.fighting);   // só andando, não lutando
   game.cam.update(dt);
+  const d0 = performance.now();
   game.renderer.draw(game.scene, game.cam, dt, game.t);
+  perfMeter(now, performance.now() - d0);
   game.hud.update(game.t);
   if ((saveT += dt) > 3) { saveT = 0; game.state.save(); }
   if (game.online?.mode === 'online' && (cloudT += dt) > 60) { cloudT = 0; game.online.pushSave(localStorage.getItem('reino.vila.v1')).catch(() => {}); game.online.fetchRivals().then(l => l && game.world.setRivals(l)).catch(() => {}); }   // nuvem a cada minuto
