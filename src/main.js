@@ -84,8 +84,13 @@ const game = {
     if (!n) this.hud.notice('Nada para coletar ainda', 'red');
   },
 
-  resetSave() {
+  async resetSave() {
     this.state.wipe();
+    // marca de jogo novo (mais nova que o save da nuvem): ao recarregar, a nuvem não traz o save antigo de volta
+    const mark = JSON.stringify({ v: 0, savedAt: Date.now() });
+    try { localStorage.setItem('reino.vila.v1', mark); } catch {}
+    this.state.save = () => {};
+    await this.online?.pushSave(mark).catch(() => {});
     location.reload();
   },
 };
