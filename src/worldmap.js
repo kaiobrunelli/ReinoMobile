@@ -11,6 +11,7 @@ import { Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Unit, tinted, Ef
 import { Animator } from './anim.js';
 
 import { pill } from './render.js';
+import { fx } from './gpu.js';
 
 // aceleração das marchas longas: +max quando faltam 'far' px ou mais; nada a menos de 'near' px; muda 'rate' por segundo
 const MARCH_BOOST = { max: .5, near: 500, far: 1800, rate: .2 };
@@ -364,7 +365,7 @@ export class WorldScene {
     march.loot = Object.fromEntries(Object.entries(c.def.loot).map(([k, v]) => [k, Math.round(v * (1 + B.loot + luck))]));
     const gems = (c.def.gems ?? GEM_DROP[c.level] ?? 1) + (Math.random() < B.gemChance ? 1 : 0);   // Lua das Gemas: chance de +1
     this.state.gems += gems;
-    this.float(`+${gems} gema${gems > 1 ? 's' : ''}`, b.x, b.y - 250, '#d9a8ff', 30);
+    this.float(`+${gems} gema${gems > 1 ? 's' : ''}`, b.x, b.y - 250, '#d9a8ff', 30); fx('gold', b.x, b.y - 160, 1.6);
     this.hooks.gems?.(gems);
     march.phase = 'return';
     for (const u of march.units) u.target = null;
@@ -931,6 +932,7 @@ export class WorldScene {
     const crit = src?.stats?.crit && Math.random() < src.stats.crit;
     n = Math.round(n * (crit ? 2 : 1));
     if (target.alive) this.hooks.hit?.(target);   // som de batalha (só toca se o alvo está na tela)
+    if (target.alive) fx(target.towerOf || target instanceof Castle ? 'build' : crit ? 'crit' : 'hit', target.x, target.y - (target instanceof Castle || target.towerOf ? 90 : 50));   // faíscas (GPU)
     if (target.towerOf) {                   // sua torre atacada
       if (!target.alive) return;
       target.damage(n);
@@ -1018,21 +1020,21 @@ export class WorldScene {
   castVolley(u, center, foes, P) {
     const S = HERO_SKILLS.volley; u.cds.volley = S.cd;
     const dmg = Math.round((u.stats.dmg || u.stats.heal || 20) * S.dmg * P);
-    this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#ffd84a', 26);
+    fx('magic', u.x, u.y - 60, 1.4); this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#ffd84a', 26);
     for (let i = 0; i < 5; i++) this.effect(i % 2 ? 'explosion1' : 'dust2', center.x + (Math.random() - .5) * S.radius * 1.4, center.y - 10 + (Math.random() - .5) * S.radius * .6, { scale: .7, sortBias: 200 });
     for (const o of foes) if (o.alive && dist(o, center) <= S.radius) this.damage(o, dmg, u, 'volley');
   }
   /** Grito de Guerra: aliados em volta causam mais dano por alguns segundos */
   castWarcry(u, near, P) {
     const S = HERO_SKILLS.warcry, until = this.state.now + S.time * P; u.cds.warcry = S.cd;
-    this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#ff9f3a', 26);
+    fx('magic', u.x, u.y - 60, 1.4); this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#ff9f3a', 26);
     for (const o of [u, ...near]) { o.warcryUntil = until; this.effect('dust1', o.x, o.y - 40, { scale: .8, sortBias: 200 }); }
   }
   /** Estandarte do Rei: cura em volta e ninguém cai por alguns segundos */
   castRally(u, near, P, G, cx = u.x, cy = u.y) {
     const S = HERO_SKILLS.rally, now = this.state.now;
     u.cds.rally = S.cd;
-    this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#ffe27a', 26);
+    fx('magic', u.x, u.y - 60, 1.4); this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#ffe27a', 26);
     this.effect('explosion1', u.x, u.y - 20, { scale: .9, sortBias: 200 });
     for (const o of new Set([u, ...near])) { this.heal(o, o.maxHp * S.heal * P * (1 + (G.rally ?? 0))); o.guardUntil = now + S.guard; this.effect('heal_' + PLAYER, o.x, o.y, { sortBias: 30 }); }
     u.banner = { x: cx, y: cy, until: now + S.guard + 1.5 };
@@ -1044,7 +1046,7 @@ export class WorldScene {
     u.duel = { target: champ, until: now + S.time * P, power: P, thorns: !!G.duel };
     champ.taunt = { by: u, until: now + S.time * P };
     champ.target = u; u.target = champ;
-    this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#ff9f3a', 26);
+    fx('magic', u.x, u.y - 60, 1.4); this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#ff9f3a', 26);
     this.float('Desafiado!', champ.x, champ.y - 130, '#ff9f3a', 20);
   }
   /** Carga Perfurante: galope em linha reta até o inimigo de longe, ferindo e empurrando quem estiver no caminho */
@@ -1055,7 +1057,7 @@ export class WorldScene {
     u.dash = { x0: u.x, y0: u.y, x1: u.x + dx / d * go, y1: u.y + dy / d * go, t: 0, dur: Math.min(.6, .2 + go / 1400), hit: new Set(), victim: back,
       dmg: Math.round(u.stats.dmg * S.dmg * P * (G.charge ? 2 : 1)) };
     u.flip = dx < 0; u.stop();
-    this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#8fd0ff', 26);
+    fx('magic', u.x, u.y - 60, 1.4); this.float(`${S.icon} ${S.name}!`, u.x, u.y - 150, '#8fd0ff', 26);
   }
   runDash(u, dt) {
     const D = u.dash, S = HERO_SKILLS.charge;
@@ -1125,6 +1127,7 @@ export class WorldScene {
   kill(u) {
     if (!u.alive) return;
     u.alive = false;
+    fx('death', u.x, u.y - 30);
     this.effect('dust2', u.x, u.y - 20, { scale: 1.8 });
     if (u.camp?.kind === 'boss' && u.side === 'enemy') {   // chefe derrubado: vitória
       const c = u.camp;

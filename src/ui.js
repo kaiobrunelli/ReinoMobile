@@ -4,6 +4,7 @@ import { TOWER, EXPEDITIONS, EXP_MATS, QIC, MISSIONS, DAILY, gearIcon, UIC, badg
   BUILD_TIME, buildTimeOf, newBuildTime, SHOP_GROUPS, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag, maxLvOf, BOSS } from './config.js';
 import { A } from './assets.js';
 import { mix } from './sound.js';
+import { gpu } from './gpu.js';
 
 const $ = s => document.querySelector(s);
 /** texto/visibilidade só quando mudam: escrever o mesmo valor a cada quadro refaz estilo e layout da página inteira */
@@ -200,6 +201,8 @@ export class HUD {
       vols.querySelector(`[data-vol-out="${i.dataset.vol}"]`).textContent = i.value + '%';
     });
     syncVol();
+    const og = $('#optGpu'), ogOut = $('#optGpuOut'), syncGpu = () => { og.checked = gpu.on; ogOut.textContent = gpu.on ? 'ligado' : gpu.failed ? 'indisponível' : 'desligado'; };
+    if (og) { syncGpu(); og.addEventListener('change', () => { gpu.setWant(og.checked); syncGpu(); }); }
     vols.addEventListener('input', e => { const i = e.target.closest('[data-vol]'); if (!i) return; mix.set(i.dataset.vol, i.value / 100); syncVol(); });
     vols.addEventListener('change', e => { const i = e.target.closest('[data-vol]'); if (i && i.dataset.vol !== 'music') game.hoverSfx?.play(); });   // amostra do efeito
     const mb = $('#btnMusic'), syncMusic = () => { mb.classList.toggle('is-off', !game.music.on); mb.title = game.music.on ? 'Música ligada (clique para desligar)' : 'Música desligada (clique para ligar)'; };

@@ -3,6 +3,7 @@
 import { TILE } from './config.js';
 import { A } from './assets.js';
 import { drawFrame } from './anim.js';
+import { gpu } from './gpu.js';
 
 /** quanto a câmera pode passar da borda do mapa, em fração de meia tela (0,6 = 30% da largura visível) */
 const OVERSCROLL = { x: .6, y: .5 };
@@ -87,7 +88,10 @@ export class Renderer {
     ctx.setTransform(z, 0, 0, z, (cam.vw / 2 - cam.x * cam.zoom) * this.dpr, (cam.vh / 2 - cam.y * cam.zoom) * this.dpr);
     ctx.imageSmoothingEnabled = false;
     const v = cam.view, strat = scene.isStrategic?.(cam);
-    ctx.fillStyle = this.waterPattern; ctx.fillRect(v.x0 - 64, v.y0 - 64, v.x1 - v.x0 + 128, v.y1 - v.y0 + 128);
+    // água: na GPU (animada, com espuma) ou a textura de sempre se a GPU estiver desligada/falhar
+    let gw = false;
+    if (!strat && gpu.on) try { gpu.water(scene, cam, this.c.width, this.c.height); this.blitGpu(); gw = true; } catch (e) { gpu.fail(e); }
+    if (!gw) { ctx.fillStyle = this.waterPattern; ctx.fillRect(v.x0 - 64, v.y0 - 64, v.x1 - v.x0 + 128, v.y1 - v.y0 + 128); }
     if (strat) {   // mapa político: só o terreno + territórios, torres e rótulos (sem desenhar milhares de entidades)
       if (scene.stratBase) {   // fundo pronto: só refaz quando a câmera mexe ou um território muda de dono
         const bg = this.stratBg(scene, cam), sx = Math.round(bg.m + (cam.x - bg.cx) * cam.zoom * this.dpr), sy = Math.round(bg.m2 + (cam.y - bg.cy) * cam.zoom * this.dpr);
@@ -107,7 +111,7 @@ export class Renderer {
     scene.duck?.draw(ctx);
 
     const foam = A.env.foam;
-    for (const [x, y, off] of scene.map.coast) {
+    if (!gw) for (const [x, y, off] of scene.map.coast) {
       const px = x * TILE + 32, py = y * TILE + 32;
       if (px < v.x0 - 128 || px > v.x1 + 128 || py < v.y0 - 128 || py > v.y1 + 128) continue;
       drawFrame(ctx, foam, Math.floor(t * foam.fps) + off, px, py);
@@ -126,6 +130,9 @@ export class Renderer {
       if (!u.hideBar && (u.hp < u.maxHp || scene.alwaysBars)) this.hpBar(ctx, u.x, y, 44, u.hp / u.maxHp, u.team);
       if (u.level > 1) this.levelPips(ctx, u.x, u.hideBar ? y + 6 : y - 9, u.level);
     }
+
+    // por cima das unidades: partículas e chuva (GPU)
+    if (gpu.on) try { if (gpu.overlay(scene, cam, this.c.width, this.c.height)) this.blitGpu(); } catch (e) { gpu.fail(e); }
 
     scene.drawOver?.(ctx, t, dt, cam);
 
@@ -157,6 +164,13 @@ export class Renderer {
     g.fillStyle = this.sbgWater; g.fillRect(cam.x - hw - 64, cam.y - hh - 64, hw * 2 + 128, hh * 2 + 128);
     g.imageSmoothingEnabled = true; g.drawImage(base, 0, 0, scene.width, scene.height);
     return o;
+  }
+  /** copia o que a GPU desenhou para o canvas do jogo (cópia de GPU para GPU) */
+  blitGpu() {
+    const ctx = this.ctx;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(gpu.canvas, 0, 0);
+    ctx.restore();
   }
   /** terreno: imagem única (vila) ou só os pedaços visíveis (mundo grande) */
   drawGround(scene, v) {

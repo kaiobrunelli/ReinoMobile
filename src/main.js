@@ -1,6 +1,7 @@
 // Ponto de entrada: carrega assets, cria o estado, as duas cenas (vila e mundo),
 // liga entrada (mouse/toque/teclado), troca de modo, loop e salvamento automático.
 import { loadAll } from './assets.js';
+import { gpu } from './gpu.js';
 import { GameState } from './state.js';
 import { VillageScene } from './village.js';
 import { WorldScene } from './worldmap.js';
@@ -118,7 +119,7 @@ function perfMeter(now, ms) {
   if (now - perf.t0 > 1000) {
     const W = game.world, vis = game.mode === 'world' ? W.entities.filter(e => game.renderer.visible(game.cam, e, 280)).length : 0;
     perf.gpu ??= gpuName();
-    perf.el.textContent = `${Math.round(perf.n * 1000 / (now - perf.t0))} fps · desenho ${(perf.ms / perf.n).toFixed(1)} ms · tela ${game.renderer.c.width}×${game.renderer.c.height} · zoom ${game.cam.zoom.toFixed(2)} · na tela ${vis} · GPU: ${perf.gpu}`;
+    perf.el.textContent = `${Math.round(perf.n * 1000 / (now - perf.t0))} fps · desenho ${(perf.ms / perf.n).toFixed(1)} ms · tela ${game.renderer.c.width}×${game.renderer.c.height} · zoom ${game.cam.zoom.toFixed(2)} · na tela ${vis} · GPU: ${perf.gpu} · efeitos GPU: ${gpu.on ? 'ligados' : 'desligados'}`;
     perf.n = 0; perf.ms = 0; perf.t0 = now;
   }
 }
@@ -416,3 +417,4 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
 })();
 
 window.__reino = game;
+window.__gpu = gpu;   // para testar pelo console

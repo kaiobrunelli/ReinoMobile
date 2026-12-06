@@ -7,6 +7,7 @@ import { genVillage } from './tilemap.js';
 import { Pathfinder } from './pathfinding.js';
 import { Entity, Prop, Tree, GoldRock, Sheep, Unit, Effect, FloatText, Building, tileCenter } from './entities.js';
 import { pill } from './render.js';
+import { fx } from './gpu.js';
 
 /* =====================================================================
    Prédio da vila — desenho composto + obra (andaime, revelação de baixo p/ cima)
@@ -59,8 +60,8 @@ class VBuilding extends Building {
     if (this.worker && working) {
       const w = this.worker;
       w.anim.update(dt);
-      if (this.rec.type === 'lumber' && w.anim.entered(3)) this.tree.hit();
-      if (this.rec.type === 'mine' && w.anim.entered(3) && Math.random() < .35) this.rock.hit();
+      if (this.rec.type === 'lumber' && w.anim.entered(3)) { this.tree.hit(); fx('leaf', this.tree.x, this.tree.y - 90); }
+      if (this.rec.type === 'mine' && w.anim.entered(3)) { fx('chip', this.rock.x, this.rock.y - 30, .6); if (Math.random() < .35) this.rock.hit(); }
       if (this.rec.type === 'farm') { // pastor vai e volta entre a casa e o cercado
         w.t += dt;
         const ph = (w.t % 8) / 8, P = A.units[PLAYER].pawn;

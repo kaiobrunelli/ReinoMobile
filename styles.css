@@ -27,6 +27,7 @@ body{font-family:var(--font);color:var(--ink);cursor:var(--cur-default);user-sel
 button{font:inherit;color:inherit;background:none;border:0;cursor:var(--cur-pick)}
 img{image-rendering:pixelated}
 canvas{display:block;image-rendering:pixelated}
+.gpu-opt input[type=checkbox]{width:22px;height:22px;accent-color:#e0b04a;justify-self:start}
 #game{position:fixed;inset:0;width:100vw;height:100vh;touch-action:none;cursor:var(--cur-default)}
 [hidden]{display:none!important}
 body[data-mode="village"] .world-only, body[data-mode="world"] .village-only{display:none!important}
