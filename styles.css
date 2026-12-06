@@ -1562,11 +1562,13 @@ img[src*="assets/ui/icons/"]{image-rendering:auto}
 .race.is-ok .race__tag{background:#3f9a3a}
 @media (max-width:520px){.races{grid-template-columns:1fr}}
 
-/* faixa de avisos: mais alta (o texto não fica espremido) e quebra em 2 linhas quando é longo */
+/* faixa de avisos: as pontas da fita (125px de 391×97 na imagem) mantêm a proporção da altura → nada achatado;
+   o texto fica numa linha só, dentro da parte lisa da fita (corta com … se não couber) */
 .notice{width:max-content;max-width:96vw}
-.notice span{height:auto;min-height:60px;max-width:96vw;padding:8px 18px 14px;border-width:0 58px;border-image-width:0 58px;
-  font-size:19px;line-height:1.25;white-space:normal;text-align:center}
-@media (max-width:900px){.notice span{min-height:54px;font-size:15px;border-width:0 44px;border-image-width:0 44px}}
+.notice span{display:block;box-sizing:border-box;height:64px;min-height:0;max-width:96vw;min-width:300px;
+  border-width:0 82px;border-image-width:0 82px;border-image-slice:0 125 fill;
+  padding:15px 6px 0;margin:0;font-size:19px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+@media (max-width:900px){.notice span{height:54px;border-width:0 70px;border-image-width:0 70px;padding-top:13px;font-size:15px;line-height:22px;min-width:240px}}
 
 /* ===== página Construir: seções + cartões horizontais do mesmo tamanho ===== */
 #shop .banner--wide{width:min(980px,96vw);max-width:min(980px,96vw)}
