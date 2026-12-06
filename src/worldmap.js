@@ -861,6 +861,8 @@ export class WorldScene {
     ctx.restore(); ctx.textBaseline = 'alphabetic';
   }
   get marching() { return this.marches.some(m => m.units.some(u => u.alive && u.moving)); }
+  /** alguma tropa andando dentro deste retângulo (vista da câmera) */
+  marchingIn(v, pad = 120) { return this.marches.some(m => m.units.some(u => u.alive && u.moving && u.x > v.x0 - pad && u.x < v.x1 + pad && u.y > v.y0 - pad && u.y < v.y1 + pad)); }
   marchCenter(m) {
     const us = m.units.filter(u => u.alive);
     if (!us.length) return null;
@@ -928,7 +930,7 @@ export class WorldScene {
     // Golpe Crítico (árvore): chance de dano dobrado
     const crit = src?.stats?.crit && Math.random() < src.stats.crit;
     n = Math.round(n * (crit ? 2 : 1));
-    if (target.alive) this.hooks.hit?.();   // som de batalha
+    if (target.alive) this.hooks.hit?.(target);   // som de batalha (só toca se o alvo está na tela)
     if (target.towerOf) {                   // sua torre atacada
       if (!target.alive) return;
       target.damage(n);
@@ -1500,8 +1502,7 @@ export class WorldScene {
     }
     this.drawAreaLabels(ctx, cam);
     this.drawAreaFlags(ctx, cam, t);
-    this.drawFogLabels(ctx, cam);
-    this.drawBossMarks(ctx, cam, t);
+    this.drawFogLabels(ctx, cam);   // marcador grande do chefe: só no mapa estratégico (drawStrategic)
   }
   /** nuvens sobre as áreas ainda não reveladas: máscara suave (1 pixel por tile) + nuvens do pacote numa grade fixa */
   drawFog(ctx, t, cam) {
@@ -1689,12 +1690,6 @@ export class WorldScene {
     for (const s of this.sites) if (this.fog[s.region] <= .5) dot(s.b.x, s.b.y - 40, 7, s.id === 'sanctuary' ? '#c9a0ff' : '#ff7aa0');
     this.drawAreaFlags(ctx, cam, t);
     this.drawBossMarks(ctx, cam, t);
-    pill(ctx, '🏰 Sua Vila', this.home.x, this.home.y - 80 * z, { size: Math.round(15 * z), pad: 6 * z, bg: 'rgba(29,79,143,.95)', border: '#8fd0ff' });
-    this.powerTag(ctx, this.home.x, this.home.y - 118 * z, this.myPower, '#8fd0ff', z * .8);
-    for (const r of this.rivals) {
-      pill(ctx, this.rivalName(r), r.b.x, r.b.y - 80 * z, { size: Math.round(14 * z), pad: 6 * z, bg: r.b.who ? 'rgba(90,24,20,.92)' : 'rgba(43,29,19,.75)', border: r.b.who ? COLORS[r.color].color : null });
-      if (r.b.who?.power != null) this.powerTag(ctx, r.b.x, r.b.y - 118 * z, r.b.who.power, COLORS[r.color].color, z * .8);
-    }
     for (const a of this.areas) {
       const f = this.flagBox(a, cam), x = f.x, y = f.y + 34 * f.k, fog = this.fog[a.id] > .5, own = this.areaOwned(a), ctl = this.areaControlled(a);
       this.areaTag(ctx, x, y, a, z);
@@ -1721,11 +1716,19 @@ export class WorldScene {
     g.fillStyle = '#ff4a3a';
     for (const r of this.raids) for (const u of r.units) if (u.alive) g.fillRect(u.x / TILE * s - 2, u.y / TILE * s - 2, 4, 4);
   }
+  /** quem mora na terra natal desta área (você ou um rival) · null se não é terra natal ou está vaga */
+  homeOwner(a) {
+    if (a.homeSlot == null) return null;
+    if (a.home) return { color: PLAYER, name: 'Sua vila', power: this.myPower, me: true };
+    const r = this.rivals.find(r => r.slot === a.homeSlot);
+    return r?.b.who ? { color: r.color, name: `${r.b.who.crest ?? '👤'} ${r.b.who.username}`, power: r.b.who.power, me: false } : null;
+  }
   /** placa do território (vista afastada): nome grande + aba "NV n" em cima + torres embaixo, brasão à esquerda */
   areaTag(ctx, x, y, a, k = 1) {
-    const fog = this.fog[a.id] > .5, own = fog ? 0 : this.areaOwned(a), ctl = !fog && this.areaControlled(a);
-    const border = fog ? '#9aa6b2' : ctl ? '#8fd0ff' : a.rival ? '#ff8a7a' : '#e0b04a';
-    const name = (fog ? '☁ ' : ctl ? '🏳 ' : '') + a.name, sub = fog ? 'inexplorado' : a.rival ? '🛡 terra natal' : `🏰 ${own}/${a.towers.length} torres`;
+    const fog = this.fog[a.id] > .5, own = fog ? 0 : this.areaOwned(a), ctl = !fog && this.areaControlled(a), who = this.homeOwner(a);
+    const border = who ? COLORS[who.color]?.color ?? '#ff8a7a' : fog ? '#9aa6b2' : ctl ? '#8fd0ff' : a.rival ? '#ff8a7a' : '#e0b04a';
+    const name = (fog && !who ? '☁ ' : ctl ? '🏳 ' : '') + a.name;
+    const sub = who ? who.name : a.homeSlot != null && !a.home ? '🛡 Reino vago' : fog ? 'inexplorado' : `🏰 ${own}/${a.towers.length} torres`;
     const fs = 19 * k, fs2 = 14 * k, ic = 44 * k, h = 50 * k;
     ctx.save();
     ctx.font = `800 ${fs}px "Fredoka", system-ui, sans-serif`; const tw = ctx.measureText(name).width;
@@ -1750,12 +1753,25 @@ export class WorldScene {
     if (fog) { tg.addColorStop(0, '#f4f6f8'); tg.addColorStop(1, '#b8c2cc'); } else { tg.addColorStop(0, '#fffbe0'); tg.addColorStop(.55, '#ffd24a'); tg.addColorStop(1, '#e8a23a'); }
     ctx.lineWidth = 4 * k; ctx.strokeStyle = '#2b1206'; ctx.strokeText(name, tx, ty); ctx.fillStyle = tg; ctx.fillText(name, tx, ty);
     ctx.font = `700 ${fs2}px "Fredoka", system-ui, sans-serif`;
-    ctx.lineWidth = 3 * k; ctx.strokeText(sub, tx, y + 12 * k); ctx.fillStyle = ctl ? '#bfe4ff' : '#f3e2c0'; ctx.fillText(sub, tx, y + 12 * k);
+    ctx.lineWidth = 3 * k; ctx.strokeText(sub, tx, y + 12 * k); ctx.fillStyle = who ? '#fff' : ctl ? '#bfe4ff' : '#f3e2c0'; ctx.fillText(sub, tx, y + 12 * k);
+    if (who) {   // medalhão na lateral: castelo na cor do reino de quem mora aqui + poder embaixo
+      const r = 27 * k, mx = x0 + w + r * .55, my = y;
+      const g = ctx.createRadialGradient(mx, my - r * .3, r * .2, mx, my, r);
+      g.addColorStop(0, '#6a3c18'); g.addColorStop(1, '#2a1408');
+      ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 6 * k; ctx.shadowOffsetY = 3 * k;
+      ctx.beginPath(); ctx.arc(mx, my, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.lineWidth = 3 * k; ctx.strokeStyle = '#1e0f06'; ctx.stroke();
+      ctx.lineWidth = 2.5 * k; ctx.strokeStyle = border; ctx.beginPath(); ctx.arc(mx, my, r - 3 * k, 0, Math.PI * 2); ctx.stroke();
+      const img = A.buildings[who.color]?.Castle;
+      if (img) { const s = r * 1.55 / Math.max(img.width, img.height); ctx.drawImage(img, mx - img.width * s / 2, my - img.height * s / 2 - 1 * k, img.width * s, img.height * s); }
+      if (who.power != null) this.powerTag(ctx, mx + 6 * k, my + r + 16 * k, who.power, border, k * .7);
+    }
     ctx.restore(); ctx.textBaseline = 'alphabetic';
   }
   /** marcador dos chefes com a câmera afastada: anel pulsando + coroa + nome (aparece até sob as nuvens) */
   drawBossMarks(ctx, cam, t) {
-    if (cam.zoom > .75) return;
+    if (!this.isStrategic(cam)) return;
     const z = 1 / Math.max(.12, cam.zoom), now = this.state.now;
     for (const c of this.camps) {
       if (c.kind !== 'boss') continue;

@@ -66,7 +66,7 @@ export class BattleSound {
    Bem baixa (~7%), em loop. O navegador só deixa tocar depois do primeiro clique/tecla,
    então ela começa no primeiro gesto. Ligada/desligada fica salvo neste navegador. */
 const MUSIC_SRC = 'assets/sfx/musica.mp3';
-const MUSIC_VOL = 0.072;   // era 0.10 → 0.085 → 0.072 (−15% duas vezes)
+const MUSIC_VOL = 0.0792;  // era 0.10 → 0.085 → 0.072 (−15% duas vezes) → +10%
 const MUSIC_KEY = 'reino.musica';
 
 export class Music {

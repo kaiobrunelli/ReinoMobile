@@ -132,7 +132,7 @@ function frame(now) {
   game.mine.update(dt, inVillage && B.some(b => b.type === 'mine' && b.level > 0));
   game.forgeSfx?.update(dt, !!game.hud?.forgeOpen());
   game.bossMusic?.update(dt, !!game.world?.bossBattle);
-  game.marchSfx.update(dt, !inVillage && game.world.marching && !game.sound.fighting);   // só andando, não lutando
+  game.marchSfx.update(dt, !inVillage && game.world.marchingIn(game.cam.view) && !game.sound.fighting);   // só andando na tela, não lutando
   game.cam.update(dt);
   const d0 = performance.now();
   game.renderer.draw(game.scene, game.cam, dt, game.t);
@@ -351,7 +351,11 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     const hooks = name => ({
       notice: (txt, kind, ms) => game.hud?.notice(txt, kind, ms),
       gems: () => game.hud?.bumpGems(),
-      hit: () => game.sound?.hit(),
+      hit: p => {   // barulho de luta só se ela está na tela que você está olhando
+        if (game.mode !== name) return;
+        const v = game.cams[name]?.view, pad = 160;
+        if (!v || !p || p.x == null || (p.x > v.x0 - pad && p.x < v.x1 + pad && p.y > v.y0 - pad && p.y < v.y1 + pad + 200)) game.sound?.hit();
+      },
       battleEnd: () => game.sound?.end(),
       flyRes: (res, n, wx, wy) => {
         if (!game.hud) return;
