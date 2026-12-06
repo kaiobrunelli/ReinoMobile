@@ -180,6 +180,13 @@ const UNIT_SHEETS = {
   turtle:   { proc: 'assets/units/monsters/turtle.png',   h: 84, fw: 192, fh: 192, ax: 96, ay: 150 },
   minotaur: { proc: 'assets/units/monsters/minotaur.png', h: 118, fw: 256, fh: 224, ax: 128, ay: 180 },
   ogre:     { proc: 'assets/units/monsters/ogre.png',     h: 150, fw: 256, fh: 224, ax: 128, ay: 186 },
+  // Elfos (Árvore Élfica): arte própria em assets/units/elves — tools/preparar-tropa.js · parado e andar vêm da folha
+  elfblade: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/elves/',
+    anims: { idle: ['ElfBlade_Idle.png', 4, 6], run: ['ElfBlade_Run.png', 5, 10], attack: ['ElfBlade_Attack.png', 10, 14] } },
+  elfmage: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/elves/',
+    anims: { idle: ['ElfMage_Idle.png', 4, 6], run: ['ElfMage_Run.png', 6, 10], attack: ['ElfMage_Attack.png', 8, 10] } },
+  elfarcher: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/elves/',
+    anims: { idle: ['ElfArcher_Idle.png', 4, 6], run: ['ElfArcher_Run.png', 5, 10], attack: ['ElfArcher_Attack.png', 8, 12] } },
   // Mago: arte própria (assets/units/wizard), só azul. idle "respirando" gerado a partir da corrida
   wizard: {
     fw: 192, fh: 192, ax: 96, ay: 134, only: ['blue'], dir: 'assets/units/wizard/',
@@ -204,7 +211,7 @@ const newBuildTime = (type, n) => { const T = BUILDINGS[type]?.nthTime; return T
 /** seções da página Construir */
 const SHOP_GROUPS = [
   ['Recursos e moradia', 'Produzem ouro, madeira e carne e abrigam o exército', ['lumber', 'mine', 'farm', 'house']],
-  ['Militar', 'Treinam as tropas', ['barracks', 'archery', 'monastery', 'wizardhouse', 'stable']],
+  ['Militar', 'Treinam as tropas', ['barracks', 'archery', 'monastery', 'wizardhouse', 'elfgrove', 'stable']],
   ['Ofícios e especiais', 'Materiais, comércio, heróis e relíquias', ['forge', 'market', 'tavern', 'mythforge']],
 ];     // construir ou subir nível de prédio (conta só depois que o construtor chega)
 const TRAIN_TIME = 3;     // cada unidade
@@ -232,6 +239,13 @@ const UNITS = {
              cost: { meat: 25, gold: 30, arcane: 1 }, house: 2, building: 'wizardhouse', desc: 'Raio mágico de longe; atinge também quem está perto do alvo. Cada Mago gasta 1 Gema arcana.' },
   knight:  { label: 'Cavaleiro de Aço', hp: 340, speed: 80, sight: 400, dmg: 36, def: 9, range: 64, cd: 1.0, hit: 2, role: 'melee',
              cost: { steel: 2, plank: 2, meat: 30 }, house: 3, building: 'barracks', needs: 'forge', desc: 'Armadura de aço: muita vida e defesa, golpe pesado. Treinado no Quartel depois que a Ferraria existe.' },
+  // Elfos (Árvore Élfica, desde o Castelo Nv 1) · boltImg / arrowImg: projétil próprio (A.fx)
+  elfblade:  { label: 'Lâmina Élfica', hp: 170, speed: 94, sight: 400, dmg: 24, def: 4, range: 66, cd: 0.95, hit: 6, role: 'melee',
+               cost: { meat: 25, gold: 20, wood: 10 }, house: 1, building: 'elfgrove', desc: 'Espadachim élfico ágil: corre mais que os humanos e corta com golpes giratórios.' },
+  elfmage:   { label: 'Maga do Fogo', hp: 85, speed: 84, sight: 440, dmg: 26, def: 1, range: 290, cd: 1.8, hit: 6, role: 'magic', splash: 70, boltImg: 'fireball',
+               cost: { meat: 25, gold: 30, wood: 15 }, house: 2, building: 'elfgrove', desc: 'Bola de fogo de longe; queima também quem está perto do alvo. Não gasta Gema arcana.' },
+  elfarcher: { label: 'Arqueira Sombria', hp: 100, speed: 90, sight: 460, dmg: 18, def: 1, range: 340, cd: 1.3, hit: 6, role: 'ranged', arrowImg: 'elf_arrow',
+               cost: { meat: 15, wood: 25, gold: 5 }, house: 1, building: 'elfgrove', desc: 'Flechas sombrias que vão mais longe que as do Arqueiro humano.' },
   // unique: só pode existir um (na vila, em marcha ou na fila)
   hero:    { label: 'Herói', hp: 380, speed: 112, sight: 460, dmg: 25, def: 5, range: 90, cd: 1.1, hit: 2, role: 'melee', unique: true,
              cost: { gold: 400, meat: 80, steel: 3 }, house: 0, building: 'stable', desc: 'Comandante da marcha. Cada herói da coleção tem atributos, habilidades e traços próprios.' },
@@ -284,7 +298,7 @@ Object.assign(UNITS, {
   darkknight: { label: 'Cavaleiro Sombrio', hp: 3600, speed: 70, sight: 520, dmg: 36, def: 2, range: 96, cd: 1.5, hit: 2, role: 'melee', boss: true, cleave: 60, map: true,
                desc: 'Chefe do mapa: espadão que acerta vários de uma vez e armadura pesada.' },
 });
-const MILITARY = ['warrior', 'axeman', 'swordsman', 'lancer', 'archer', 'monk', 'wizard', 'knight', 'hero'];
+const MILITARY = ['warrior', 'axeman', 'swordsman', 'lancer', 'archer', 'monk', 'wizard', 'knight', 'elfblade', 'elfmage', 'elfarcher', 'hero'];
 const LEVEL_MULT = [1, 1.15, 1.3];
 const CAMP_LEVEL_MULT = [1, 1.35, 1.8];   // guardas dos acampamentos neutros mantêm a força antiga (o mapa não ficou mais fácil)                     // vida, ataque e defesa por nível (1, 2, 3) · era 1,35/1,8: uma melhoria quase dobrava o ataque
 const UNIT_UPGRADE_COST = [null, { gold: 150, wood: 100, meat: 60 }, { gold: 400, wood: 300, meat: 160 }];
@@ -384,27 +398,28 @@ const afterDefense = (n, def) => Math.max(Math.ceil(n * .3), n - (def ?? 0));
    img: imagem do pacote · fw/fh: pegada em tiles · baseY: linha da base dentro da imagem
    cost[n]: custo para chegar ao nível n+1 · limit[castelo-1]: quantos podem existir */
 const BUILDINGS = {
-  // files: arte de cada nível (assets/buildings/castelo1..4.png — tools/preparar-castelo.js) · maxLv: o castelo vai até o Nv 4
-  castle:    { name: 'Castelo', img: 'Castle', fw: 5, fh: 2, baseY: 246, radius: 150, maxLv: 4,
-               files: ['assets/buildings/castelo1.png', 'assets/buildings/castelo2.png', 'assets/buildings/castelo3.png', 'assets/buildings/castelo3.png'],   // Nv 4 repete o maior
+  // files: arte de cada nível (assets/buildings/castelo1..6.png — tools/preparar-castelo6.js) · maxLv: o castelo vai até o Nv 6
+  castle:    { name: 'Castelo', img: 'Castle', fw: 5, fh: 2, baseY: 246, radius: 150, maxLv: 6,
+               files: [1, 2, 3, 4, 5, 6].map(n => `assets/buildings/castelo${n}.png`),
                obra: 'assets/buildings/castelo-obra.png',   // andaime: aparece só enquanto o castelo está sendo melhorado
                buildTime: 30,                               // melhorar o castelo demora mais que os outros prédios
-               desc: 'Coração da vila: cresce a cada nível. Cada nível libera mais prédios e níveis de prédio e de tropa; o Nv 4 traz um 3º construtor.',
+               desc: 'Coração da vila: cresce a cada nível. Cada nível libera mais prédios e níveis de prédio e de tropa; o Nv 4 traz um 3º construtor e o Nv 6 um 4º. Os Nv 5 e 6 liberam mais casas e geradores.',
                // custo de melhoria 15% menor (era 400/400/100 e 900/900/300)
-               cost: [null, { gold: 340, wood: 340, meat: 85 }, { gold: 765, wood: 765, meat: 255 }, { gold: 1600, wood: 1600, meat: 500, steel: 10 }], limit: [1, 1, 1, 1] },
+               cost: [null, { gold: 340, wood: 340, meat: 85 }, { gold: 765, wood: 765, meat: 255 }, { gold: 1600, wood: 1600, meat: 500, steel: 10 },
+                      { gold: 3000, wood: 3000, meat: 900, steel: 25 }, { gold: 5500, wood: 5500, meat: 1600, steel: 50 }], limit: [1, 1, 1, 1, 1, 1] },
   lumber:    { name: 'Serraria', img: 'House1', fw: 3, fh: 2, baseY: 170, produces: 'wood',
                rate: [0.8, 1.4, 2.2], cap: [100, 220, 400], desc: 'Um lenhador corta madeira sem parar.',
-               cost: [{ gold: 50 }, { gold: 150, wood: 80 }, { gold: 350, wood: 200 }], limit: [3, 4, 5, 6] },
+               cost: [{ gold: 50 }, { gold: 150, wood: 80 }, { gold: 350, wood: 200 }], limit: [3, 4, 5, 6, 7, 8] },
   mine:      { name: 'Mina de Ouro', img: null, fw: 2, fh: 2, baseY: 0, produces: 'gold',
                rate: [0.6, 1.1, 1.8], cap: [100, 220, 400], desc: 'Um minerador extrai ouro da rocha.',
-               cost: [{ wood: 60 }, { wood: 160, gold: 60 }, { wood: 380, gold: 150 }], limit: [3, 4, 5, 6] },
+               cost: [{ wood: 60 }, { wood: 160, gold: 60 }, { wood: 380, gold: 150 }], limit: [3, 4, 5, 6, 7, 8] },
   farm:      { name: 'Fazenda', img: 'House2', fw: 3, fh: 2, baseY: 170, produces: 'meat',
                rate: [0.7, 1.2, 2.0], cap: [100, 220, 400], desc: 'Ovelhas e um pastor garantem a comida das tropas.',
-               cost: [{ gold: 40, wood: 40 }, { gold: 120, wood: 120 }, { gold: 280, wood: 280 }], limit: [3, 4, 5, 6],
+               cost: [{ gold: 40, wood: 40 }, { gold: 120, wood: 120 }, { gold: 280, wood: 280 }], limit: [3, 4, 5, 6, 7, 8],
                nthTime: [8, 20, 60, 120, 180, 240] },   // tempo de obra da 1ª, 2ª, 3ª... fazenda (s)
   house:     { name: 'Casa', img: 'House3', fw: 2, fh: 1, baseY: 170, housing: [10, 20, 32],   // tropas por casa em cada nível (era 6/10/15)
                desc: 'Moradia das tropas: aumenta o tamanho do exército.',
-               cost: [{ gold: 60, wood: 80 }, { gold: 150, wood: 180 }, { gold: 350, wood: 400 }], limit: [3, 4, 5, 6] },
+               cost: [{ gold: 60, wood: 80 }, { gold: 150, wood: 180 }, { gold: 350, wood: 400 }], limit: [3, 4, 5, 6, 7, 8] },
   barracks:  { name: 'Quartel', img: 'Barracks', fw: 3, fh: 2, baseY: 242, trains: ['warrior', 'axeman', 'swordsman', 'lancer', 'knight'], trainTime: [3, 2.4, 1.8], queueMax: [6, 8, 10],
                desc: 'Treina Guerreiros, Machadeiros, Espadachins, Lanceiros e (com a Ferraria pronta) o Cavaleiro de Aço. Cada nível dá mais vida e defesa à infantaria, treina mais rápido e libera tropas de nível maior.',
                cost: [{ gold: 100, wood: 120 }, { gold: 250, wood: 250 }, { gold: 500, wood: 500 }], limit: [1, 1, 1] },
@@ -418,6 +433,10 @@ const BUILDINGS = {
   wizardhouse: { name: 'Torre Arcana', img: 'Tower', file: 'assets/buildings/torre-arcana.png', fw: 2, fh: 1, baseY: 226, trains: ['wizard'], trainTime: [3, 2.4, 1.8], queueMax: [6, 8, 10],
                desc: 'Treina Magos (cada um gasta 1 Gema arcana, lapidada na Ferraria com cristais do Mundo). Cada nível treina mais rápido, fortalece os magos e libera magos de nível maior.',
                cost: [{ wood: 30 }, { wood: 80 }, { wood: 160 }], limit: [1, 1, 1] },
+  // Árvore Élfica: treina as tropas élficas. Liberada desde o Castelo Nv 1 (a raça humana também pode, para testar)
+  elfgrove:  { name: 'Árvore Élfica', img: 'House1', file: 'assets/buildings/arvore-elfica.png', fw: 3, fh: 2, baseY: 226, trains: ['elfblade', 'elfmage', 'elfarcher'], trainTime: [3, 2.4, 1.8], queueMax: [6, 8, 10],
+               desc: 'Casa dos Elfos: treina a Lâmina Élfica, a Maga do Fogo e a Arqueira Sombria. Cada nível treina mais rápido, fortalece os elfos e libera elfos de nível maior.',
+               cost: [{ wood: 120, gold: 80 }, { wood: 260, gold: 200 }, { wood: 520, gold: 420 }], limit: [1, 1, 1] },
   // Ferraria: refina madeira, forja aço e treina o Cavaleiro de Aço · color = cor da imagem do pacote
   forge:     { name: 'Ferraria', img: 'House1', color: 'black', fw: 2, fh: 1, baseY: 170, forge: true,
                desc: 'Refina madeira, forja aço e lapida cristais em Gema arcana. Libera o Cavaleiro de Aço no Quartel. Cada nível gasta menos material, produz mais rápido e fortalece os cavaleiros.',
@@ -443,11 +462,11 @@ const BUILDINGS = {
 const PROD_BONUS = 1.2;
 for (const d of Object.values(BUILDINGS)) if (d.rate) d.rate = d.rate.map(r => r * PROD_BONUS);
 
-/** nível máximo do prédio (todos vão até 3; o Castelo até 4) · construtores (o Castelo Nv 4 dá mais um) */
+/** nível máximo do prédio (todos vão até 3; o Castelo até 6) · construtores (o Castelo Nv 4 dá mais um e o Nv 6 outro) */
 const maxLvOf = type => BUILDINGS[type]?.maxLv ?? 3;
-const buildersAt = castleLv => BUILDERS + (castleLv >= 4 ? 1 : 0);
+const buildersAt = castleLv => BUILDERS + (castleLv >= 4 ? 1 : 0) + (castleLv >= 6 ? 1 : 0);
 
-const SHOP_ORDER = ['lumber', 'mine', 'farm', 'house', 'barracks', 'archery', 'monastery', 'wizardhouse', 'forge', 'stable', 'tavern', 'market', 'mythforge'];
+const SHOP_ORDER = ['lumber', 'mine', 'farm', 'house', 'barracks', 'archery', 'monastery', 'wizardhouse', 'elfgrove', 'forge', 'stable', 'tavern', 'market', 'mythforge'];
 
 /* Ferraria: receitas por nível (quanto de entrada para 1 de saída) · Mercado: preço do ferro em ouro por nível */
 // time: segundos por unidade (cada pedido entra na fila da Oficina) · CRAFT_QUEUE: vagas da fila por nível
@@ -599,6 +618,7 @@ const BUILD_PERKS = {
   archery:     { units: ['archer'],            dmg: .10, range: 30 },
   monastery:   { units: ['monk'],              heal: .20, hp: .10 },
   wizardhouse: { units: ['wizard'],            dmg: .10, splash: 15 },
+  elfgrove:    { units: ['elfblade', 'elfmage', 'elfarcher'], dmg: .08, hp: .06 },
   forge:       { units: ['knight'],            hp: .08, def: 2 },
 };
 const PERK_LABEL = { hp: 'Vida', dmg: 'Ataque', heal: 'Cura', def: 'Defesa', range: 'Alcance', splash: 'Área da magia' };
@@ -633,9 +653,9 @@ const HERO = {
   xpCamp: lv => 40 * lv,                         // por acampamento destruído (covil ×1,5)
 };
 const HERO_TREES = [
-  { id: 'inf', name: 'Infantaria', icon: '⚔️', units: ['warrior', 'axeman', 'swordsman', 'lancer', 'knight'] },
-  { id: 'arc', name: 'Arqueria',   icon: '🏹', units: ['archer'] },
-  { id: 'mag', name: 'Magia',      icon: '✨', units: ['wizard', 'monk'] },
+  { id: 'inf', name: 'Infantaria', icon: '⚔️', units: ['warrior', 'axeman', 'swordsman', 'lancer', 'knight', 'elfblade'] },
+  { id: 'arc', name: 'Arqueria',   icon: '🏹', units: ['archer', 'elfarcher'] },
+  { id: 'mag', name: 'Magia',      icon: '✨', units: ['wizard', 'monk', 'elfmage'] },
   { id: 'cav', name: 'Cavalaria',  icon: '🐎', units: ['hero'] },
 ];
 // key: atributo (hp/dmg = %, def/range/splash = valor, cdr = habilidades recarregam mais rápido) · per: por ponto
@@ -1002,7 +1022,7 @@ async function loadAll(onProgress) {
   // ---- arte própria de prédio (opcional: sem o arquivo, fica a imagem do pacote) ----
   for (const [type, d] of Object.entries(BUILDINGS)) if (d.file)
     jobs.push(loadImage(encodeURI(d.file)).then(img => { A.art[type] = img; }, () => {}));
-  // arte por nível (castelo1..4): A.art.castle1 …
+  // arte por nível (castelo1..6): A.art.castle1 …
   for (const [type, d] of Object.entries(BUILDINGS)) (d.files ?? []).forEach((f, i) =>
     jobs.push(loadImage(encodeURI(f)).then(img => { A.art[type + (i + 1)] = img; }, () => {})));
 
@@ -1053,6 +1073,8 @@ async function loadAll(onProgress) {
   fx('splash', 'Particle FX/Water Splash.png', 192, 9, 16);
   // magia do Mago (arte própria): raio e impacto (carga → estouro → estouro → fumaça)
   add(loadImage('assets/units/wizard/Magic_Bolt.png'), img => { A.fx.magic_bolt = img; });
+  add(loadImage('assets/units/elves/Fireball.png'), img => { A.fx.fireball = img; });     // Maga do Fogo
+  add(loadImage('assets/units/elves/Elf_Arrow.png'), img => { A.fx.elf_arrow = img; });   // Arqueira Sombria
   add(loadImage('assets/units/wizard/Magic_Hit.png'), img => { A.fx.magic_hit = sheet(img, 64, 64, 4, 12, 32, 32); });
 
   let done = 0;
@@ -3070,7 +3092,8 @@ class Arrow extends Entity {
     ctx.save();
     ctx.translate(this.x, this.y); ctx.rotate(this.angle);
     if (this.stuck) ctx.globalAlpha = Math.min(1, this.stuck * 2);
-    ctx.drawImage(A.fx['arrow_' + this.team], -32, -32);
+    const own = this.src?.stats?.arrowImg && A.fx[this.src.stats.arrowImg];   // flecha própria (Arqueira Sombria)
+    if (own) ctx.drawImage(own, -own.width / 2, -own.height / 2); else ctx.drawImage(A.fx['arrow_' + this.team], -32, -32);
     ctx.restore();
   }
 }
@@ -3102,7 +3125,7 @@ class MagicBolt extends Entity {
     }
   }
   draw(ctx) {
-    const img = A.fx.magic_bolt; if (!img) return;
+    const img = A.fx[this.src.stats?.boltImg] ?? A.fx.magic_bolt; if (!img) return;   // boltImg: projétil próprio (bola de fogo da Maga)
     ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.angle);
     if (this.src.stats?.bolt) ctx.filter = this.src.stats.bolt;   // ex.: fogo do Goblin Incendiário
     ctx.drawImage(img, -img.width / 2 - 10, -img.height / 2);
@@ -3403,7 +3426,7 @@ class Renderer {
       if (px < v.x0 - 128 || px > v.x1 + 128 || py < v.y0 - 128 || py > v.y1 + 128) continue;
       drawFrame(ctx, foam, Math.floor(t * foam.fps) + off, px, py);
     }
-    this.drawGround(scene, v);
+    this.drawGround(scene, v, z);
 
     scene.drawUnder?.(ctx, t, dt, cam);
 
@@ -3460,11 +3483,17 @@ class Renderer {
     ctx.restore();
   }
   /** terreno: imagem única (vila) ou só os pedaços visíveis (mundo grande) */
-  drawGround(scene, v) {
+  drawGround(scene, v, z = 1) {
     const ctx = this.ctx;
     if (!scene.groundChunks) { ctx.drawImage(scene.ground, 0, 0); return; }
-    for (const k of scene.groundChunks)
-      if (k.x < v.x1 && k.x + k.c.width > v.x0 && k.y < v.y1 && k.y + k.c.height > v.y0) ctx.drawImage(k.c, k.x, k.y);
+    const low = z < .62;   // afastado: cópia com metade do tamanho (a tela mostra menos de 1 pixel por pixel da arte mesmo)
+    if (low) ctx.imageSmoothingEnabled = true;
+    for (const k of scene.groundChunks) {
+      const w = k.w ??= k.c.width, h = k.h ??= k.c.height;
+      if (!(k.x < v.x1 && k.x + w > v.x0 && k.y < v.y1 && k.y + h > v.y0)) continue;
+      if (low) ctx.drawImage(k.low ??= half(k.c), k.x, k.y, w, h); else ctx.drawImage(k.c, k.x, k.y);
+    }
+    if (low) ctx.imageSmoothingEnabled = false;
   }
   visible(cam, e, pad) { const v = cam.view; return e.x > v.x0 - pad && e.x < v.x1 + pad && e.y > v.y0 - pad && e.y < v.y1 + pad * 1.6; }
 
@@ -3488,18 +3517,39 @@ class Renderer {
   }
 }
 
-/** pílula de texto no mundo (rótulos, cronômetros) */
+/** cópia com metade do tamanho de um pedaço do chão (feita uma vez, na primeira vez que aparece afastado) */
+function half(src) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(src.width / 2); c.height = Math.ceil(src.height / 2);
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+
+/** pílula de texto no mundo (rótulos, cronômetros) · cada texto vira uma imagem pronta (texto é o desenho mais caro do canvas) */
+const PILLS = new Map();
 function pill(ctx, text, x, y, { bg = 'rgba(43,29,19,.88)', fg = '#fff3dc', size = 15, pad = 7, border = null } = {}) {
-  ctx.font = `700 ${size}px "Fredoka", system-ui, sans-serif`;
-  const w = Math.ceil(ctx.measureText(text).width) + pad * 2, h = size + 8;
-  const x0 = Math.round(x - w / 2), y0 = Math.round(y - h / 2);
-  ctx.fillStyle = bg;
-  ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 6); ctx.fill();
-  if (border) { ctx.strokeStyle = border; ctx.lineWidth = 2; ctx.stroke(); }
-  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(text, x, y + 1);
-  ctx.textBaseline = 'alphabetic';
-  return w;
+  const tr = ctx.getTransform(), S = Math.hypot(tr.a, tr.b) > 1.15 ? 2 : 1;   // perto: guarda em 2x para não borrar
+  const key = `${text}|${bg}|${fg}|${size}|${pad}|${border}|${S}|${document.fonts?.status}`;
+  let e = PILLS.get(key);
+  if (!e) {
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    g.font = `700 ${size}px "Fredoka", system-ui, sans-serif`;
+    const w = Math.ceil(g.measureText(text).width) + pad * 2, h = size + 8, m = 2;
+    c.width = (w + m * 2) * S; c.height = (h + m * 2) * S;
+    g.scale(S, S); g.font = `700 ${size}px "Fredoka", system-ui, sans-serif`;
+    g.fillStyle = bg; g.beginPath(); g.roundRect(m, m, w, h, 6); g.fill();
+    if (border) { g.strokeStyle = border; g.lineWidth = 2; g.stroke(); }
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, m + w / 2, m + h / 2 + 1);
+    e = { c, w, h, m };
+    if (PILLS.size > 400) PILLS.delete(PILLS.keys().next().value);   // cronômetros geram textos novos: guarda só os recentes
+  } else PILLS.delete(key);
+  PILLS.set(key, e);
+  const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(e.c, Math.round(x - e.w / 2) - e.m, Math.round(y - e.h / 2) - e.m, e.w + e.m * 2, e.h + e.m * 2);
+  ctx.imageSmoothingEnabled = sm;
+  return e.w;
 }
 return { Camera, Renderer, pill };
 })();
@@ -4253,6 +4303,7 @@ class WorldScene {
     const Wd = m.world;
     this.areas = Wd.areas;
     for (const a of this.areas) { a.home = a.homeSlot === this.slot; a.rival = a.homeSlot != null && !a.home; }
+    this.bakeBorders();   // fronteiras gravadas no chão uma vez só
     this.raids = [];
     this.camps = [];
     Wd.towers.forEach((t, i) => {   // torres primeiro: camps[i] é a torre i
@@ -5488,7 +5539,7 @@ class WorldScene {
   /** fronteiras: as cores das áreas não mudam, então cada bloco de 1024 px é desenhado uma vez num bitmap
       (meia resolução quando a câmera está afastada) e depois só copiado — o traço tracejado era a camada mais cara do mundo */
   drawAreaBorders(ctx, cam) {
-    if (this.isStrategic(cam)) return;
+    if (this.isStrategic(cam) || this.bordersBaked) return;
     const v = cam.view, C = 1024, S = cam.zoom >= .8 ? 1 : .5, cache = (this.bdr ??= {})[S] ??= new Map(), MAX = S === 1 ? 16 : 40;
     const cx0 = Math.max(0, Math.floor(v.x0 / C)), cx1 = Math.min(Math.ceil(this.width / C) - 1, Math.floor(v.x1 / C));
     const cy0 = Math.max(0, Math.floor(v.y0 / C)), cy1 = Math.min(Math.ceil(this.height / C) - 1, Math.floor(v.y1 / C));
@@ -5506,6 +5557,14 @@ class WorldScene {
       if (c) ctx.drawImage(c, cx * C, cy * C, C, C);
     }
     ctx.restore();
+  }
+  /** grava as fronteiras direto nos pedaços do chão (uma vez): o quadro não precisa mais de uma camada só para elas */
+  bakeBorders() {
+    for (const k of this.groundChunks) {
+      const b = this.borderChunk(k.x, k.y, Math.max(k.c.width, k.c.height), 1);
+      if (b) { const g = k.c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(b, 0, 0); }   // o pedaço guardou o translate de quando foi pintado
+    }
+    this.bordersBaked = true;
   }
   /** um bloco de fronteiras num canvas próprio (null se não houver fronteira nele) */
   borderChunk(X, Y, C, S) {
@@ -5545,6 +5604,7 @@ class WorldScene {
     c.width = W * S; c.height = H * S;
     const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
     const col = this.areas.map(a => this.areaOwnerColor(a));
+    this._olAny = col.some(Boolean);   // ninguém domina nada: nem desenha o véu
     if (col.some(Boolean)) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x, cc = col[area[i]]; if (!cc || !this.map.land[i]) continue;
       g.fillStyle = cc; g.fillRect(x * S, y * S, S, S);
@@ -5553,7 +5613,13 @@ class WorldScene {
   }
   drawUnder(ctx, t, dt, cam) {
     if (cam) {   // território dominado: véu suave na cor do reino do dono
-      ctx.save(); ctx.globalAlpha = .16; ctx.imageSmoothingEnabled = true; ctx.drawImage(this.ownerLayer(), 0, 0, this.width, this.height); ctx.restore();
+      const ol = this.ownerLayer();
+      if (this._olAny) {
+        const v = cam.view, s = ol.width / this.width;
+        const x0 = Math.max(0, Math.floor(v.x0 * s) - 1), y0 = Math.max(0, Math.floor(v.y0 * s) - 1);
+        const x1 = Math.min(ol.width, Math.ceil(v.x1 * s) + 1), y1 = Math.min(ol.height, Math.ceil(v.y1 * s) + 1);
+        if (x1 > x0 && y1 > y0) { ctx.save(); ctx.globalAlpha = .16; ctx.imageSmoothingEnabled = true; ctx.drawImage(ol, x0, y0, x1 - x0, y1 - y0, x0 / s, y0 / s, (x1 - x0) / s, (y1 - y0) / s); ctx.restore(); }
+      }
     }
     if (cam) this.drawAreaBorders(ctx, cam);
     // torres de controle: anel no chão na cor de quem domina (dourado tracejado = ainda livre para capturar)
@@ -6235,7 +6301,7 @@ return { mix, TEST_MUTE, BattleSound, Music, BossMusic, ClickSound, AmbientLoop,
 __m['ui'] = (() => {
 // HUD em DOM com as peças de interface do Tiny Swords: recursos, painéis de prédio/acampamento,
 // loja de construção, melhorias de tropa (Nv 1–3), envio de marcha e minimapa do mundo.
-const { TOWER, EXPEDITIONS, EXP_MATS, QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT, BUILD_TIME, buildTimeOf, newBuildTime, SHOP_GROUPS, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag, maxLvOf, BOSS } = __m['config'];
+const { TOWER, EXPEDITIONS, EXP_MATS, QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT, BUILD_TIME, buildTimeOf, newBuildTime, SHOP_GROUPS, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag, maxLvOf, BOSS, buildersAt } = __m['config'];
 const { A } = __m['assets'];
 const { mix } = __m['sound'];
 const { gpu } = __m['gpu'];
@@ -6271,7 +6337,7 @@ function levelInfo(type, lv) {
   const d = BUILDINGS[type];
   if (d.produces) return [['Produção', `${Math.round(d.rate[lv - 1] * 60)}/min`], ['Armazena', d.cap[lv - 1]]];
   if (d.housing) return [['Moradia', d.housing[lv - 1]]];
-  if (type === 'castle') return [...perkRows(type, lv), ['Prédios até', `Nv ${Math.min(3, lv + 1)}`], ['Tropas até', `Nv ${Math.min(3, lv)}`], ['Casas', BUILDINGS.house.limit[lv - 1]], ['Geradores (cada)', BUILDINGS.lumber.limit[lv - 1]], ['Construtores', lv >= 4 ? 3 : 2]];
+  if (type === 'castle') return [...perkRows(type, lv), ['Prédios até', `Nv ${Math.min(3, lv + 1)}`], ['Tropas até', `Nv ${Math.min(3, lv)}`], ['Casas', BUILDINGS.house.limit[lv - 1]], ['Geradores (cada)', BUILDINGS.lumber.limit[lv - 1]], ['Construtores', buildersAt(lv)]];
   if (d.market) return [['Preço do ferro', `${IRON_PRICE[lv - 1]} ouro`]];
   if (d.forge) return [...perkRows(type, lv), ['Madeira por madeira nobre', num(RECIPES.plank.in(lv).wood)], ['Ferro por aço', num(RECIPES.steel.in(lv).iron)],
     ['Ouro por gema arcana', RECIPES.arcane.in(lv).gold], ['Fila da oficina', CRAFT_QUEUE[lv - 1]]];
@@ -6295,7 +6361,7 @@ const ACTION_ICONS = {
   world:    [98, 94, 331, 337],     // bússola → Mundo
   village:  [1564, 94, 334, 337],   // castelo → Vila
 };
-const BIMG = { tavern: 'House3', mythforge: 'Tower', stable: 'Barracks', forge: 'House1', market: 'House2', wizardhouse: 'Tower', castle: 'Castle', lumber: 'House1', farm: 'House2', house: 'House3', barracks: 'Barracks', archery: 'Archery', monastery: 'Monastery' };
+const BIMG = { tavern: 'House3', mythforge: 'Tower', stable: 'Barracks', forge: 'House1', market: 'House2', wizardhouse: 'Tower', elfgrove: 'House1', castle: 'Castle', lumber: 'House1', farm: 'House2', house: 'House3', barracks: 'Barracks', archery: 'Archery', monastery: 'Monastery' };
 const thumb = type => A.art[type] ? A.art[type].src : type === 'mine'
   ? packUrl('Terrain/Resources/Gold/Gold Stones/Gold Stone 6.png')
   : packUrl(`Buildings/${COLORS[BUILDINGS[type].color ?? 'blue'].folder} Buildings/${BIMG[type]}.png`);

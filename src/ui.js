@@ -1,7 +1,7 @@
 // HUD em DOM com as peças de interface do Tiny Swords: recursos, painéis de prédio/acampamento,
 // loja de construção, melhorias de tropa (Nv 1–3), envio de marcha e minimapa do mundo.
 import { TOWER, EXPEDITIONS, EXP_MATS, QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT,
-  BUILD_TIME, buildTimeOf, newBuildTime, SHOP_GROUPS, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag, maxLvOf, BOSS } from './config.js';
+  BUILD_TIME, buildTimeOf, newBuildTime, SHOP_GROUPS, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag, maxLvOf, BOSS, buildersAt } from './config.js';
 import { A } from './assets.js';
 import { mix } from './sound.js';
 import { gpu } from './gpu.js';
@@ -37,7 +37,7 @@ export function levelInfo(type, lv) {
   const d = BUILDINGS[type];
   if (d.produces) return [['Produção', `${Math.round(d.rate[lv - 1] * 60)}/min`], ['Armazena', d.cap[lv - 1]]];
   if (d.housing) return [['Moradia', d.housing[lv - 1]]];
-  if (type === 'castle') return [...perkRows(type, lv), ['Prédios até', `Nv ${Math.min(3, lv + 1)}`], ['Tropas até', `Nv ${Math.min(3, lv)}`], ['Casas', BUILDINGS.house.limit[lv - 1]], ['Geradores (cada)', BUILDINGS.lumber.limit[lv - 1]], ['Construtores', lv >= 4 ? 3 : 2]];
+  if (type === 'castle') return [...perkRows(type, lv), ['Prédios até', `Nv ${Math.min(3, lv + 1)}`], ['Tropas até', `Nv ${Math.min(3, lv)}`], ['Casas', BUILDINGS.house.limit[lv - 1]], ['Geradores (cada)', BUILDINGS.lumber.limit[lv - 1]], ['Construtores', buildersAt(lv)]];
   if (d.market) return [['Preço do ferro', `${IRON_PRICE[lv - 1]} ouro`]];
   if (d.forge) return [...perkRows(type, lv), ['Madeira por madeira nobre', num(RECIPES.plank.in(lv).wood)], ['Ferro por aço', num(RECIPES.steel.in(lv).iron)],
     ['Ouro por gema arcana', RECIPES.arcane.in(lv).gold], ['Fila da oficina', CRAFT_QUEUE[lv - 1]]];
@@ -61,7 +61,7 @@ const ACTION_ICONS = {
   world:    [98, 94, 331, 337],     // bússola → Mundo
   village:  [1564, 94, 334, 337],   // castelo → Vila
 };
-const BIMG = { tavern: 'House3', mythforge: 'Tower', stable: 'Barracks', forge: 'House1', market: 'House2', wizardhouse: 'Tower', castle: 'Castle', lumber: 'House1', farm: 'House2', house: 'House3', barracks: 'Barracks', archery: 'Archery', monastery: 'Monastery' };
+const BIMG = { tavern: 'House3', mythforge: 'Tower', stable: 'Barracks', forge: 'House1', market: 'House2', wizardhouse: 'Tower', elfgrove: 'House1', castle: 'Castle', lumber: 'House1', farm: 'House2', house: 'House3', barracks: 'Barracks', archery: 'Archery', monastery: 'Monastery' };
 const thumb = type => A.art[type] ? A.art[type].src : type === 'mine'
   ? packUrl('Terrain/Resources/Gold/Gold Stones/Gold Stone 6.png')
   : packUrl(`Buildings/${COLORS[BUILDINGS[type].color ?? 'blue'].folder} Buildings/${BIMG[type]}.png`);

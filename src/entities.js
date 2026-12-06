@@ -202,7 +202,8 @@ export class Arrow extends Entity {
     ctx.save();
     ctx.translate(this.x, this.y); ctx.rotate(this.angle);
     if (this.stuck) ctx.globalAlpha = Math.min(1, this.stuck * 2);
-    ctx.drawImage(A.fx['arrow_' + this.team], -32, -32);
+    const own = this.src?.stats?.arrowImg && A.fx[this.src.stats.arrowImg];   // flecha própria (Arqueira Sombria)
+    if (own) ctx.drawImage(own, -own.width / 2, -own.height / 2); else ctx.drawImage(A.fx['arrow_' + this.team], -32, -32);
     ctx.restore();
   }
 }
@@ -234,7 +235,7 @@ export class MagicBolt extends Entity {
     }
   }
   draw(ctx) {
-    const img = A.fx.magic_bolt; if (!img) return;
+    const img = A.fx[this.src.stats?.boltImg] ?? A.fx.magic_bolt; if (!img) return;   // boltImg: projétil próprio (bola de fogo da Maga)
     ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.angle);
     if (this.src.stats?.bolt) ctx.filter = this.src.stats.bolt;   // ex.: fogo do Goblin Incendiário
     ctx.drawImage(img, -img.width / 2 - 10, -img.height / 2);

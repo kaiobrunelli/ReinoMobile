@@ -91,7 +91,7 @@ export async function loadAll(onProgress) {
   // ---- arte própria de prédio (opcional: sem o arquivo, fica a imagem do pacote) ----
   for (const [type, d] of Object.entries(BUILDINGS)) if (d.file)
     jobs.push(loadImage(encodeURI(d.file)).then(img => { A.art[type] = img; }, () => {}));
-  // arte por nível (castelo1..4): A.art.castle1 …
+  // arte por nível (castelo1..6): A.art.castle1 …
   for (const [type, d] of Object.entries(BUILDINGS)) (d.files ?? []).forEach((f, i) =>
     jobs.push(loadImage(encodeURI(f)).then(img => { A.art[type + (i + 1)] = img; }, () => {})));
 
@@ -142,6 +142,8 @@ export async function loadAll(onProgress) {
   fx('splash', 'Particle FX/Water Splash.png', 192, 9, 16);
   // magia do Mago (arte própria): raio e impacto (carga → estouro → estouro → fumaça)
   add(loadImage('assets/units/wizard/Magic_Bolt.png'), img => { A.fx.magic_bolt = img; });
+  add(loadImage('assets/units/elves/Fireball.png'), img => { A.fx.fireball = img; });     // Maga do Fogo
+  add(loadImage('assets/units/elves/Elf_Arrow.png'), img => { A.fx.elf_arrow = img; });   // Arqueira Sombria
   add(loadImage('assets/units/wizard/Magic_Hit.png'), img => { A.fx.magic_hit = sheet(img, 64, 64, 4, 12, 32, 32); });
 
   let done = 0;

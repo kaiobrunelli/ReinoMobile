@@ -33,6 +33,14 @@ const JOBS = [
   { ...MAP, out: 'assets/units/map', name: 'Druid',     anims: { Attack: T(4, 4, 5, 6),     Run: T(5, 4, 5, 4, 5) },   idle: [5, 4] },
   { ...MAP, out: 'assets/units/map', name: 'Spearman',  anims: { Attack: [[5, 6], [4, 7], [5, 7]] }, idle: [5, 6], runFrom: T(5, 6, 7) },
   { ...MAP, out: 'assets/units/map', name: 'Assassin',  anims: { Attack: T(4, 8, 9, 10, 11), Run: T(5, 8, 9, 10, 11) }, idle: [5, 8] },
+  // ---- Elfos (Árvore Élfica): folha com 6 faixas — cada elfo tem parado+andar numa faixa e o ataque na seguinte.
+  //      Os quadros só com projétil (bola de fogo, flecha) ficam de fora (bodyMin) e viram o projétil (tools/preparar-elfos.js)
+  { src: 'elfos-tropas.webp', out: 'assets/units/elves', name: 'ElfBlade', scale: .8, bodyMin: 2500, near: 20,
+    anims: { Idle: T(0, 0, 1, 2, 3), Run: T(0, 4, 5, 6, 7, 8), Attack: 1 }, idle: [0, 0] },
+  { src: 'elfos-tropas.webp', out: 'assets/units/elves', name: 'ElfMage', scale: .8, bodyMin: 2500, near: 20,
+    anims: { Idle: T(2, 0, 1, 2, 3), Run: T(2, 4, 5, 6, 7, 8, 9), Attack: T(3, 0, 1, 2, 3, 4, 5, 6, 7) }, idle: [2, 0] },
+  { src: 'elfos-tropas.webp', out: 'assets/units/elves', name: 'ElfArcher', scale: .8, bodyMin: 2500, near: 20,
+    anims: { Idle: T(4, 0, 1, 2, 3), Run: T(4, 4, 5, 6, 7, 8), Attack: T(5, 0, 1, 2, 3, 4, 5, 6, 7) }, idle: [4, 0] },
   // ---- chefe do mapa (quadro maior: 320 px, pés em y 262) ----
   { src: 'chefe-cavaleiro.webp', out: 'assets/units/boss', name: 'DarkKnight', scale: .36, cell: 320, ay: 262,
     anims: { Run: 0, Attack: 1 }, idle: [0, 0] },
@@ -145,7 +153,7 @@ function layout(img, comps, J) {
     // parado: o quadro escolhido (sem faíscas) respirando — a metade de cima sobe 0/1/2/1 px
     const base = await frameBuf(J.idle, { onlyBody: true });
     const cut = Math.round(topOf(base) + (AY - topOf(base)) * .55);
-    anims.Idle = [0, -1, -2, -1].map(d => shift(base, d, cut));
+    if (!anims.Idle) anims.Idle = [0, -1, -2, -1].map(d => shift(base, d, cut));   // a folha já pode trazer o parado
     if (J.runFrom) {   // andar com pulinhos a partir de 2 quadros
       const b = []; for (const q of J.runFrom) b.push(await frameBuf(q, { onlyBody: true }));
       anims.Run = [shift(b[0], 0), shift(b[0], -4), shift(b[1], 0), shift(b[1], -4)];
