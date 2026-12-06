@@ -116,7 +116,7 @@ export class Renderer {
       if (px < v.x0 - 128 || px > v.x1 + 128 || py < v.y0 - 128 || py > v.y1 + 128) continue;
       drawFrame(ctx, foam, Math.floor(t * foam.fps) + off, px, py);
     }
-    this.drawGround(scene, v);
+    this.drawGround(scene, v, z);
 
     scene.drawUnder?.(ctx, t, dt, cam);
 
@@ -173,11 +173,17 @@ export class Renderer {
     ctx.restore();
   }
   /** terreno: imagem única (vila) ou só os pedaços visíveis (mundo grande) */
-  drawGround(scene, v) {
+  drawGround(scene, v, z = 1) {
     const ctx = this.ctx;
     if (!scene.groundChunks) { ctx.drawImage(scene.ground, 0, 0); return; }
-    for (const k of scene.groundChunks)
-      if (k.x < v.x1 && k.x + k.c.width > v.x0 && k.y < v.y1 && k.y + k.c.height > v.y0) ctx.drawImage(k.c, k.x, k.y);
+    const low = z < .62;   // afastado: cópia com metade do tamanho (a tela mostra menos de 1 pixel por pixel da arte mesmo)
+    if (low) ctx.imageSmoothingEnabled = true;
+    for (const k of scene.groundChunks) {
+      const w = k.w ??= k.c.width, h = k.h ??= k.c.height;
+      if (!(k.x < v.x1 && k.x + w > v.x0 && k.y < v.y1 && k.y + h > v.y0)) continue;
+      if (low) ctx.drawImage(k.low ??= half(k.c), k.x, k.y, w, h); else ctx.drawImage(k.c, k.x, k.y);
+    }
+    if (low) ctx.imageSmoothingEnabled = false;
   }
   visible(cam, e, pad) { const v = cam.view; return e.x > v.x0 - pad && e.x < v.x1 + pad && e.y > v.y0 - pad && e.y < v.y1 + pad * 1.6; }
 
@@ -201,16 +207,37 @@ export class Renderer {
   }
 }
 
-/** pílula de texto no mundo (rótulos, cronômetros) */
+/** cópia com metade do tamanho de um pedaço do chão (feita uma vez, na primeira vez que aparece afastado) */
+function half(src) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(src.width / 2); c.height = Math.ceil(src.height / 2);
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+
+/** pílula de texto no mundo (rótulos, cronômetros) · cada texto vira uma imagem pronta (texto é o desenho mais caro do canvas) */
+const PILLS = new Map();
 export function pill(ctx, text, x, y, { bg = 'rgba(43,29,19,.88)', fg = '#fff3dc', size = 15, pad = 7, border = null } = {}) {
-  ctx.font = `700 ${size}px "Fredoka", system-ui, sans-serif`;
-  const w = Math.ceil(ctx.measureText(text).width) + pad * 2, h = size + 8;
-  const x0 = Math.round(x - w / 2), y0 = Math.round(y - h / 2);
-  ctx.fillStyle = bg;
-  ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 6); ctx.fill();
-  if (border) { ctx.strokeStyle = border; ctx.lineWidth = 2; ctx.stroke(); }
-  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(text, x, y + 1);
-  ctx.textBaseline = 'alphabetic';
-  return w;
+  const tr = ctx.getTransform(), S = Math.hypot(tr.a, tr.b) > 1.15 ? 2 : 1;   // perto: guarda em 2x para não borrar
+  const key = `${text}|${bg}|${fg}|${size}|${pad}|${border}|${S}|${document.fonts?.status}`;
+  let e = PILLS.get(key);
+  if (!e) {
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    g.font = `700 ${size}px "Fredoka", system-ui, sans-serif`;
+    const w = Math.ceil(g.measureText(text).width) + pad * 2, h = size + 8, m = 2;
+    c.width = (w + m * 2) * S; c.height = (h + m * 2) * S;
+    g.scale(S, S); g.font = `700 ${size}px "Fredoka", system-ui, sans-serif`;
+    g.fillStyle = bg; g.beginPath(); g.roundRect(m, m, w, h, 6); g.fill();
+    if (border) { g.strokeStyle = border; g.lineWidth = 2; g.stroke(); }
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, m + w / 2, m + h / 2 + 1);
+    e = { c, w, h, m };
+    if (PILLS.size > 400) PILLS.delete(PILLS.keys().next().value);   // cronômetros geram textos novos: guarda só os recentes
+  } else PILLS.delete(key);
+  PILLS.set(key, e);
+  const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(e.c, Math.round(x - e.w / 2) - e.m, Math.round(y - e.h / 2) - e.m, e.w + e.m * 2, e.h + e.m * 2);
+  ctx.imageSmoothingEnabled = sm;
+  return e.w;
 }

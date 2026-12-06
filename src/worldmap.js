@@ -115,6 +115,7 @@ export class WorldScene {
     const Wd = m.world;
     this.areas = Wd.areas;
     for (const a of this.areas) { a.home = a.homeSlot === this.slot; a.rival = a.homeSlot != null && !a.home; }
+    this.bakeBorders();   // fronteiras gravadas no chão uma vez só
     this.raids = [];
     this.camps = [];
     Wd.towers.forEach((t, i) => {   // torres primeiro: camps[i] é a torre i
@@ -1350,7 +1351,7 @@ export class WorldScene {
   /** fronteiras: as cores das áreas não mudam, então cada bloco de 1024 px é desenhado uma vez num bitmap
       (meia resolução quando a câmera está afastada) e depois só copiado — o traço tracejado era a camada mais cara do mundo */
   drawAreaBorders(ctx, cam) {
-    if (this.isStrategic(cam)) return;
+    if (this.isStrategic(cam) || this.bordersBaked) return;
     const v = cam.view, C = 1024, S = cam.zoom >= .8 ? 1 : .5, cache = (this.bdr ??= {})[S] ??= new Map(), MAX = S === 1 ? 16 : 40;
     const cx0 = Math.max(0, Math.floor(v.x0 / C)), cx1 = Math.min(Math.ceil(this.width / C) - 1, Math.floor(v.x1 / C));
     const cy0 = Math.max(0, Math.floor(v.y0 / C)), cy1 = Math.min(Math.ceil(this.height / C) - 1, Math.floor(v.y1 / C));
@@ -1368,6 +1369,14 @@ export class WorldScene {
       if (c) ctx.drawImage(c, cx * C, cy * C, C, C);
     }
     ctx.restore();
+  }
+  /** grava as fronteiras direto nos pedaços do chão (uma vez): o quadro não precisa mais de uma camada só para elas */
+  bakeBorders() {
+    for (const k of this.groundChunks) {
+      const b = this.borderChunk(k.x, k.y, Math.max(k.c.width, k.c.height), 1);
+      if (b) { const g = k.c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(b, 0, 0); }   // o pedaço guardou o translate de quando foi pintado
+    }
+    this.bordersBaked = true;
   }
   /** um bloco de fronteiras num canvas próprio (null se não houver fronteira nele) */
   borderChunk(X, Y, C, S) {
@@ -1407,6 +1416,7 @@ export class WorldScene {
     c.width = W * S; c.height = H * S;
     const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
     const col = this.areas.map(a => this.areaOwnerColor(a));
+    this._olAny = col.some(Boolean);   // ninguém domina nada: nem desenha o véu
     if (col.some(Boolean)) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x, cc = col[area[i]]; if (!cc || !this.map.land[i]) continue;
       g.fillStyle = cc; g.fillRect(x * S, y * S, S, S);
@@ -1415,7 +1425,13 @@ export class WorldScene {
   }
   drawUnder(ctx, t, dt, cam) {
     if (cam) {   // território dominado: véu suave na cor do reino do dono
-      ctx.save(); ctx.globalAlpha = .16; ctx.imageSmoothingEnabled = true; ctx.drawImage(this.ownerLayer(), 0, 0, this.width, this.height); ctx.restore();
+      const ol = this.ownerLayer();
+      if (this._olAny) {
+        const v = cam.view, s = ol.width / this.width;
+        const x0 = Math.max(0, Math.floor(v.x0 * s) - 1), y0 = Math.max(0, Math.floor(v.y0 * s) - 1);
+        const x1 = Math.min(ol.width, Math.ceil(v.x1 * s) + 1), y1 = Math.min(ol.height, Math.ceil(v.y1 * s) + 1);
+        if (x1 > x0 && y1 > y0) { ctx.save(); ctx.globalAlpha = .16; ctx.imageSmoothingEnabled = true; ctx.drawImage(ol, x0, y0, x1 - x0, y1 - y0, x0 / s, y0 / s, (x1 - x0) / s, (y1 - y0) / s); ctx.restore(); }
+      }
     }
     if (cam) this.drawAreaBorders(ctx, cam);
     // torres de controle: anel no chão na cor de quem domina (dourado tracejado = ainda livre para capturar)
