@@ -1487,7 +1487,7 @@ export class HUD {
             ? items.slice(0, 14).map((id, i) => `<span class="qchip qchip--res${i === 0 && r.craft ? ' is-on' : ''}" ${i > 0 || !r.craft ? `data-cancelcraft="${r.craft ? i - 1 : i}" title="Cancelar (devolve o material)"` : ''}>
                 <img src="${resIcon(RECIPES[id].out)}" alt="">${i === 0 && r.craft ? '<i class="qbar"><i></i></i>' : '<em>✕</em>'}</span>`).join('')
               + `<small class="qinfo">Oficina ${items.length}/${st.craftQueueMax(r)}${items.length > 14 ? ` (+${items.length - 14})` : ''}</small>`
-            : '<small class="qinfo">Oficina parada · escolha o que produzir</small>';
+            : '';   // parada: o cabeçalho já avisa (antes repetia o texto colado na moldura)
         }
         if (r.craft) {
           cq.querySelector('.qbar > i')?.style.setProperty('width', Math.min(100, (st.now - r.craft.start) / (r.craft.end - r.craft.start) * 100) + '%');

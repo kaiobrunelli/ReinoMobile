@@ -1138,7 +1138,9 @@ img[src*="assets/ui/icons/"]{image-rendering:auto}
 .fgc__can{color:#9be07a}.fgc__can.bad{color:#ff9b8a}
 .craft__btn{height:42px;min-width:44px;padding:0 4px 3px;border-width:10px 12px;font-size:15px}
 .fgc__max{min-width:64px;border-image-source:var(--k-green)}
-.fg-now{border:solid transparent;border-width:20px 18px 26px;border-image:var(--k-navy) 62 50 78 fill / 20px 18px 26px stretch;background:none;box-shadow:none;border-radius:0;padding:0 4px}
+.fg-now{border:solid transparent;border-width:20px 18px 26px;border-image:var(--k-navy) 62 50 78 fill / 20px 18px 26px stretch;background:none;box-shadow:none;border-radius:0;padding:2px 8px 10px}
+.fg-now .queue:empty{display:none}   /* parada: o texto de cima já diz "Oficina parada" (não repete por cima da moldura) */
+.fg-now .queue{padding-top:4px}
 #panel.paper{padding:6px 16px 4px}
 .stip{padding:6px 14px 4px}
 .stip__row .k .uic,.hstat .uic{width:22px;height:22px;margin-right:6px;vertical-align:-5px}
