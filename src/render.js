@@ -53,7 +53,8 @@ export class Camera {
 
 export class Renderer {
   constructor(canvas) {
-    this.c = canvas; this.ctx = canvas.getContext('2d');
+    // opaco: cada quadro pinta a tela toda, então o navegador não precisa misturar o canvas com a página (mais leve na GPU)
+    this.c = canvas; this.ctx = canvas.getContext('2d', { alpha: false });
     this.waterPattern = null;
     this.dpr = 1;
   }
@@ -88,8 +89,14 @@ export class Renderer {
     const v = cam.view, strat = scene.isStrategic?.(cam);
     ctx.fillStyle = this.waterPattern; ctx.fillRect(v.x0 - 64, v.y0 - 64, v.x1 - v.x0 + 128, v.y1 - v.y0 + 128);
     if (strat) {   // mapa político: só o terreno + territórios, torres e rótulos (sem desenhar milhares de entidades)
-      ctx.imageSmoothingEnabled = true;
-      if (scene.overview) ctx.drawImage(scene.overview, 0, 0, scene.width, scene.height); else this.drawGround(scene, v);
+      if (scene.stratBase) {   // fundo pronto: só refaz quando a câmera mexe ou um território muda de dono
+        const bg = this.stratBg(scene, cam), sx = Math.round(bg.m + (cam.x - bg.cx) * cam.zoom * this.dpr), sy = Math.round(bg.m2 + (cam.y - bg.cy) * cam.zoom * this.dpr);
+        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(bg.c, sx, sy, this.c.width, this.c.height, 0, 0, this.c.width, this.c.height);
+        ctx.setTransform(z, 0, 0, z, (cam.vw / 2 - cam.x * cam.zoom) * this.dpr, (cam.vh / 2 - cam.y * cam.zoom) * this.dpr);
+      } else {
+        ctx.imageSmoothingEnabled = true;
+        if (scene.overview) ctx.drawImage(scene.overview, 0, 0, scene.width, scene.height); else this.drawGround(scene, v);
+      }
       scene.drawStrategic(ctx, cam, t);
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       scene.drawScreen?.(ctx, cam);
@@ -132,6 +139,25 @@ export class Renderer {
     scene.drawScreen?.(ctx, cam);
   }
 
+  /** fundo da vista estratégica (água + terreno + territórios) do tamanho da tela, refeito só quando muda */
+  stratBg(scene, cam) {
+    // imagem com meia tela de margem em volta: arrastar só desloca o recorte · refaz ao sair da margem, no zoom ou se um território muda
+    const base = scene.stratBase(), o = this._sbg ??= { c: document.createElement('canvas') }, c = o.c;
+    const W = this.c.width, H = this.c.height, m = Math.round(W / 2), m2 = Math.round(H / 2), z = cam.zoom * this.dpr;
+    const dx = (cam.x - o.cx) * z, dy = (cam.y - o.cy) * z;
+    if (o.key === `${cam.zoom}|${W}|${H}|${scene.stratKey}` && Math.abs(dx) < m - 2 && Math.abs(dy) < m2 - 2) return o;
+    o.key = `${cam.zoom}|${W}|${H}|${scene.stratKey}`; o.cx = cam.x; o.cy = cam.y; o.m = m; o.m2 = m2;
+    if (c.width !== W + 2 * m || c.height !== H + 2 * m2) { c.width = W + 2 * m; c.height = H + 2 * m2; }
+    const g = c.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#47a9b0'; g.fillRect(0, 0, c.width, c.height);
+    g.setTransform(z, 0, 0, z, c.width / 2 - cam.x * z, c.height / 2 - cam.y * z);
+    const hw = c.width / 2 / z, hh = c.height / 2 / z;
+    g.imageSmoothingEnabled = false;
+    this.sbgWater ??= g.createPattern(A.env.water, 'repeat');
+    g.fillStyle = this.sbgWater; g.fillRect(cam.x - hw - 64, cam.y - hh - 64, hw * 2 + 128, hh * 2 + 128);
+    g.imageSmoothingEnabled = true; g.drawImage(base, 0, 0, scene.width, scene.height);
+    return o;
+  }
   /** terreno: imagem única (vila) ou só os pedaços visíveis (mundo grande) */
   drawGround(scene, v) {
     const ctx = this.ctx;

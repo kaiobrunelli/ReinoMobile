@@ -99,14 +99,26 @@ const game = {
 };
 
 /* ---------------- medidor de desempenho (abra o jogo com ?fps no endereço ou aperte F9) ---------------- */
-const perf = { on: /[?&]fps/.test(location.search), n: 0, ms: 0, t0: 0, el: null };
+const perf = { on: /[?&]fps/.test(location.search), n: 0, ms: 0, t0: 0, el: null, gpu: null };
+/** nome da placa de vídeo que o navegador está usando (para saber se é a integrada ou a dedicada) */
+function gpuName() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    if (!gl) return 'sem WebGL (aceleração desligada?)';
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const s = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return String(s).replace(/^ANGLE \((.*)\)$/, '$1');
+  } catch { return '?'; }
+}
 function perfMeter(now, ms) {
   if (!perf.on) { if (perf.el) perf.el.hidden = true; return; }
   if (!perf.el) { perf.el = document.createElement('div'); perf.el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;background:rgba(0,0,0,.75);color:#9f9;font:12px monospace;padding:4px 8px;border-radius:6px;pointer-events:none'; document.body.appendChild(perf.el); }
   perf.el.hidden = false; perf.n++; perf.ms += ms;
   if (now - perf.t0 > 1000) {
     const W = game.world, vis = game.mode === 'world' ? W.entities.filter(e => game.renderer.visible(game.cam, e, 280)).length : 0;
-    perf.el.textContent = `${Math.round(perf.n * 1000 / (now - perf.t0))} fps · desenho ${(perf.ms / perf.n).toFixed(1)} ms · tela ${game.renderer.c.width}×${game.renderer.c.height} · zoom ${game.cam.zoom.toFixed(2)} · na tela ${vis}`;
+    perf.gpu ??= gpuName();
+    perf.el.textContent = `${Math.round(perf.n * 1000 / (now - perf.t0))} fps · desenho ${(perf.ms / perf.n).toFixed(1)} ms · tela ${game.renderer.c.width}×${game.renderer.c.height} · zoom ${game.cam.zoom.toFixed(2)} · na tela ${vis} · GPU: ${perf.gpu}`;
     perf.n = 0; perf.ms = 0; perf.t0 = now;
   }
 }

@@ -1662,10 +1662,18 @@ export class WorldScene {
     }
     return c;
   }
+  /** terreno reduzido + camada dos territórios já juntos (uma imagem só para a vista estratégica) */
+  stratBase() {
+    const al = this.areaLayer();
+    if (this._sbKey === this._alKey && this._sb) return this._sb;
+    this._sbKey = this._alKey; this.stratKey = (this.stratKey ?? 0) + 1;
+    const c = this._sb ??= document.createElement('canvas');
+    c.width = this.overview.width; c.height = this.overview.height;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = true;
+    g.drawImage(this.overview, 0, 0); g.drawImage(al, 0, 0, c.width, c.height);
+    return c;
+  }
   drawStrategic(ctx, cam, t) {
-    ctx.save(); ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.areaLayer(), 0, 0, this.width, this.height);
-    ctx.restore();
     const z = 1 / cam.zoom, dot = (x, y, r, fill, stroke = '#2b1d13') => {
       ctx.beginPath(); ctx.arc(x, y, r * z, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2 * z; ctx.strokeStyle = stroke; ctx.stroke();
     };
@@ -1719,16 +1727,36 @@ export class WorldScene {
   /** quem mora na terra natal desta área (você ou um rival) · null se não é terra natal ou está vaga */
   homeOwner(a) {
     if (a.homeSlot == null) return null;
-    if (a.home) return { color: PLAYER, name: 'Sua vila', power: this.myPower, me: true };
+    if (a.home) return { color: PLAYER, name: 'SUA VILA', user: 'Você', power: this.myPower, me: true };
     const r = this.rivals.find(r => r.slot === a.homeSlot);
-    return r?.b.who ? { color: r.color, name: `${r.b.who.crest ?? '👤'} ${r.b.who.username}`, power: r.b.who.power, me: false } : null;
+    return r?.b.who ? { color: r.color, name: `${r.b.who.crest ?? '👤'} ${r.b.who.username}`, user: r.b.who.username, power: r.b.who.power, me: false } : null;
   }
   /** placa do território (vista afastada): nome grande + aba "NV n" em cima + torres embaixo, brasão à esquerda */
   areaTag(ctx, x, y, a, k = 1) {
+    // a placa tem tamanho fixo na tela (k = 1/zoom): desenha uma vez em k = 1 numa imagem e só estica
+    const fog0 = this.fog[a.id] > .5, who0 = this.homeOwner(a);
+    const key = [fog0, fog0 ? 0 : this.areaOwned(a), !fog0 && this.areaControlled(a), a.level, a.name, a.homeSlot, a.home ? 1 : 0, a.rival ? 1 : 0,
+      who0 && [who0.color, who0.user, who0.power == null ? '' : Math.round(who0.power / 100)].join(','), document.fonts?.status].join('|');
+    const TW = 640, TH = 150, OX = TW / 2, OY = 56;
+    const cache = this._tagC ??= {};
+    let e = cache[a.id];
+    if (!e || e.key !== key) {
+      e = cache[a.id] ??= { c: document.createElement('canvas') };
+      e.key = key; e.c.width = TW; e.c.height = TH;
+      const g = e.c.getContext('2d'); g.clearRect(0, 0, TW, TH);
+      this.areaTagDraw(g, OX, OY, a, 1);
+      const d = g.getImageData(0, 0, TW, TH).data; let x0 = TW, y0 = TH, x1 = 0, y1 = 0;
+      for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) if (d[(j * TW + i) * 4 + 3]) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; }
+      e.b = x1 >= x0 ? [x0, y0, x1 - x0 + 1, y1 - y0 + 1] : [0, 0, 1, 1];
+    }
+    const [bx, by, bw, bh] = e.b;
+    ctx.drawImage(e.c, bx, by, bw, bh, x + (bx - OX) * k, y + (by - OY) * k, bw * k, bh * k);
+  }
+  areaTagDraw(ctx, x, y, a, k = 1) {
     const fog = this.fog[a.id] > .5, own = fog ? 0 : this.areaOwned(a), ctl = !fog && this.areaControlled(a), who = this.homeOwner(a);
     const border = who ? COLORS[who.color]?.color ?? '#ff8a7a' : fog ? '#9aa6b2' : ctl ? '#8fd0ff' : a.rival ? '#ff8a7a' : '#e0b04a';
     const name = (fog && !who ? '☁ ' : ctl ? '🏳 ' : '') + a.name;
-    const sub = who ? who.name : a.homeSlot != null && !a.home ? '🛡 Reino vago' : fog ? 'inexplorado' : `🏰 ${own}/${a.towers.length} torres`;
+    const sub = who ? '🛡 terra natal' : a.homeSlot != null && !a.home ? '🛡 Reino vago' : fog ? 'inexplorado' : `🏰 ${own}/${a.towers.length} torres`;
     const fs = 19 * k, fs2 = 14 * k, ic = 44 * k, h = 50 * k;
     ctx.save();
     ctx.font = `800 ${fs}px "Fredoka", system-ui, sans-serif`; const tw = ctx.measureText(name).width;
@@ -1753,19 +1781,24 @@ export class WorldScene {
     if (fog) { tg.addColorStop(0, '#f4f6f8'); tg.addColorStop(1, '#b8c2cc'); } else { tg.addColorStop(0, '#fffbe0'); tg.addColorStop(.55, '#ffd24a'); tg.addColorStop(1, '#e8a23a'); }
     ctx.lineWidth = 4 * k; ctx.strokeStyle = '#2b1206'; ctx.strokeText(name, tx, ty); ctx.fillStyle = tg; ctx.fillText(name, tx, ty);
     ctx.font = `700 ${fs2}px "Fredoka", system-ui, sans-serif`;
-    ctx.lineWidth = 3 * k; ctx.strokeText(sub, tx, y + 12 * k); ctx.fillStyle = who ? '#fff' : ctl ? '#bfe4ff' : '#f3e2c0'; ctx.fillText(sub, tx, y + 12 * k);
-    if (who) {   // medalhão na lateral: castelo na cor do reino de quem mora aqui + poder embaixo
-      const r = 27 * k, mx = x0 + w + r * .55, my = y;
-      const g = ctx.createRadialGradient(mx, my - r * .3, r * .2, mx, my, r);
-      g.addColorStop(0, '#6a3c18'); g.addColorStop(1, '#2a1408');
-      ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 6 * k; ctx.shadowOffsetY = 3 * k;
-      ctx.beginPath(); ctx.arc(mx, my, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
+    ctx.lineWidth = 3 * k; ctx.strokeText(sub, tx, y + 12 * k); ctx.fillStyle = ctl ? '#bfe4ff' : '#f3e2c0'; ctx.fillText(sub, tx, y + 12 * k);
+    if (who) {   // faixa embaixo da placa: quem mora aqui (na cor do reino dele) + poder
+      const pw = who.power == null ? '' : who.power >= 1e6 ? `${(who.power / 1e6).toFixed(1).replace('.', ',')} mi` : who.power >= 1e3 ? `${(who.power / 1e3).toFixed(1).replace('.', ',')} mil` : String(Math.round(who.power));
+      const lab = who.me ? "⭐ SUA VILA" : "JOGADOR:", nm = who.me ? "" : who.user, f3 = 17 * k;
+      ctx.font = `800 ${f3}px "Fredoka", system-ui, sans-serif`;
+      const wl = ctx.measureText(lab).width, wn = nm ? ctx.measureText(' ' + nm).width : 0, wp = pw ? ctx.measureText(`  ⚔ ${pw}`).width : 0;
+      const bw = wl + wn + wp + 28 * k, bh = 30 * k, bx = x - bw / 2, by = y0 + h + 3 * k;
+      const n = parseInt(border.slice(1), 16), dk = (m) => `rgb(${((n >> 16) * m) | 0},${(((n >> 8) & 255) * m) | 0},${((n & 255) * m) | 0})`;
+      const fg = ctx.createLinearGradient(0, by, 0, by + bh); fg.addColorStop(0, dk(.85)); fg.addColorStop(1, dk(.45));
+      ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 5 * k; ctx.shadowOffsetY = 2 * k;
+      ctx.fillStyle = fg; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 8 * k); ctx.fill();
       ctx.shadowColor = 'transparent';
-      ctx.lineWidth = 3 * k; ctx.strokeStyle = '#1e0f06'; ctx.stroke();
-      ctx.lineWidth = 2.5 * k; ctx.strokeStyle = border; ctx.beginPath(); ctx.arc(mx, my, r - 3 * k, 0, Math.PI * 2); ctx.stroke();
-      const img = A.buildings[who.color]?.Castle;
-      if (img) { const s = r * 1.55 / Math.max(img.width, img.height); ctx.drawImage(img, mx - img.width * s / 2, my - img.height * s / 2 - 1 * k, img.width * s, img.height * s); }
-      if (who.power != null) this.powerTag(ctx, mx + 6 * k, my + r + 16 * k, who.power, border, k * .7);
+      ctx.lineWidth = 2.5 * k; ctx.strokeStyle = '#1e0f06'; ctx.stroke();
+      ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.roundRect(bx + 2 * k, by + 2 * k, bw - 4 * k, bh - 4 * k, 6 * k); ctx.stroke();
+      ctx.textAlign = 'left'; ctx.lineWidth = 3.5 * k; ctx.strokeStyle = '#1a0a04';
+      let cx = bx + 13 * k; const cy = by + bh / 2 + 1 * k;
+      const put = (t, c) => { ctx.strokeText(t, cx, cy); ctx.fillStyle = c; ctx.fillText(t, cx, cy); cx += ctx.measureText(t).width; };
+      put(lab, '#ffe9a8'); if (nm) put(' ' + nm, '#ffffff'); if (pw) put(`  ⚔ ${pw}`, '#ffd24a');
     }
     ctx.restore(); ctx.textBaseline = 'alphabetic';
   }
