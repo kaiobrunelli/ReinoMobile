@@ -148,12 +148,16 @@
 <div class="modal" id="hero">
   <div class="banner banner--wide">
     <h2>Heróis</h2>
-    <div class="hroster" id="heroRoster"></div>
-    <div class="ptabs htabs" id="heroTabs" role="tablist">
-      <button class="ptab" data-htab="ficha" role="tab"><span>⭐</span>Ficha</button>
-      <button class="ptab" data-htab="cmd" role="tab"><span>🚩</span>Comando, talentos e equipamento</button>
-      <button class="ptab" data-htab="exp" role="tab"><span>🧭</span>Expedições<small class="ptab__badge" id="expTabBadge" hidden></small></button>
+    <div class="hhead">
+      <div class="hroster" id="heroRoster"></div>
+      <div class="ptabs htabs" id="heroTabs" role="tablist">
+        <button class="ptab" data-htab="ficha" role="tab"><span>⭐</span>Ficha</button>
+        <button class="ptab" data-htab="cmd" role="tab"><span>🎒</span>Habilidades e itens</button>
+        <button class="ptab" data-htab="tal" role="tab"><span>🚩</span>Talentos<small class="ptab__badge" id="talTabBadge" hidden></small></button>
+        <button class="ptab" data-htab="exp" role="tab"><span>🧭</span>Expedições<small class="ptab__badge" id="expTabBadge" hidden></small></button>
+      </div>
     </div>
+    <div class="hmsg" id="heroMsg" role="status" hidden></div>
     <div class="hexp" id="heroExp" hidden></div>
     <div class="hf-wrap" id="heroFicha"></div>
     <div class="hero-body" id="heroBody"></div>

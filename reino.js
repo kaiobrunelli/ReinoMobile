@@ -5612,10 +5612,10 @@ class HUD {
     $('#hero').addEventListener('click', e => {
       const hs = e.target.closest('[data-hsel]');
       if (hs) { this.g.state.heroSel = +hs.dataset.hsel; this.fillHero(); return; }
-      if (e.target.closest('[data-gotavern]')) {
+      if (e.target.closest('[data-gotavern]')) { this.goTavern(); return; }
+      if (e.target.closest('[data-gobuild]')) {   // leva direto ao menu Construir (na vila)
         this.hide('#hero');
-        const tv = [...(this.g.village?.vb?.values() ?? [])].find(v => v.rec.type === 'tavern' && v.rec.level > 0);
-        if (tv && this.g.mode === 'village') this.openBuilding(tv); else this.notice('Construa a Taverna na vila (menu Construir) para recrutar heróis', 'gold', 4000);
+        if (this.g.mode !== 'village') { this.g.toggleMode(); setTimeout(() => this.openShop(), 950); } else this.openShop();
         return;
       }
       const t = e.target.closest('[data-htab]');
@@ -6066,6 +6066,16 @@ class HUD {
   }
   /* ---------------- herói ---------------- */
   openHero() { this.fillHero(); this.setHeroTab(this.heroTab ?? 'ficha'); this.show('#hero'); }
+  /** "Recrutar": abre a Taverna; se ainda não dá, explica o que falta dentro da própria janela */
+  goTavern() {
+    const st = this.g.state, built = st.buildings.some(b => b.type === 'tavern');
+    const say = html => { const m = $('#heroMsg'); m.innerHTML = html; m.hidden = false; m.classList.remove('is-flash'); void m.offsetWidth; m.classList.add('is-flash'); };
+    if (!built) return say(`<span class="hmsg__ic">🍺</span><span>Para recrutar heróis você precisa da <b>Taverna</b>. Construa na vila pelo menu <b>Construir</b> · custa ${costHtml(BUILDINGS.tavern.cost[0], st)}</span><button class="sbtn" data-gobuild>Construir</button>`);
+    if (!st.tavernLevel()) return say('<span class="hmsg__ic">🔨</span><span>A <b>Taverna</b> ainda está em obra. Quando ficar pronta, clique em Recrutar de novo.</span>');
+    this.hide('#hero');
+    const open = () => { const v = [...(this.g.village?.vb?.values() ?? [])].find(v => v.rec.type === 'tavern' && v.rec.level > 0); if (v) this.openBuilding(v); };
+    if (this.g.mode !== 'village') { this.g.toggleMode(); setTimeout(open, 950); } else open();
+  }
   fillHero() {
     const SCROLL = ['.banner', '.hero-card', '.htrees', '.hero-talents', '#heroFicha', '.hroster'], hm = $('#hero');
     const keep = SCROLL.map(s => [s, hm.querySelector(s)?.scrollTop ?? 0, hm.querySelector(s)?.scrollLeft ?? 0]);
@@ -6086,6 +6096,7 @@ class HUD {
     const row = (k, v) => `<div class="hstat"><span>${k}</span><b>${v}</b></div>`;
     $('#heroBody').innerHTML = `
       <div class="hero-card">
+        <div class="hero-id">
         ${this.heroPortrait(h, 150, 'pt hero-card__pt')}
         <div class="hero-card__name"><b>${D.name}</b><small>${D.title} · <span class="rar--${D.rarity}">${R.name}</span> · Nível ${h.lv} / ${cap} <span class="hstars">${'★'.repeat(h.stars)}</span></small></div>
         <div class="htraits">${h.traits.map(t => `<span class="htrait" title="${HERO_TRAITS[t].txt}">${HERO_TRAITS[t].icon} ${HERO_TRAITS[t].name}</span>`).join('')}</div>
@@ -6097,7 +6108,8 @@ class HUD {
           ${row(`<img class="uic" src="${UIC('hp')}" alt="">Vida`, u.hp)}${u.heal ? row(`<img class="uic" src="${UIC('potion_red')}" alt="">Cura`, Math.round(u.heal)) : row(`<img class="uic" src="${UIC('atk')}" alt="">Ataque`, Math.round(u.dmg))}${row(`<img class="uic" src="${UIC('def')}" alt="">Defesa`, u.def)}
           ${row(`<img class="uic" src="${UIC('potion_red2')}" alt="">Tempo ferido`, mmss(st.woundTime()))}
         </div>
-        <section class="hx"><h4>Habilidades <small>ele decide sozinho quando usar</small></h4>
+        </div>
+        <section class="hx hx--skills"><h4>Habilidades <small>ele decide sozinho quando usar</small></h4>
           ${D.skills.map((id, i) => { const k = HERO_SKILLS[id], on = st.heroSkillOn(id); return `<div class="hskill${on ? '' : ' is-locked'}">
             <span class="hskill__ic">${k.icon}</span>
             <div><b>${k.name} <i>${k.cd}s</i></b><small><em>Usa quando</em> ${k.when}.</small><small>${k.txt}</small>
@@ -6105,14 +6117,14 @@ class HUD {
           ${D.aura ? `<div class="hskill hskill--aura"><span class="hskill__ic">✨</span><div><b>${D.aura.name} <i>assinatura</i></b><small>${D.aura.txt}</small></div></div>` : ''}
           ${h.stars ? `<p class="hero-note">★ ${h.stars}: habilidades ${Math.round((st.heroSkillPower() - 1) * 100)}% mais fortes</p>` : ''}
         </section>
-        <section class="hx"><h4>Equipamento <small>Ferraria e Forja Mítica</small></h4>
+        <section class="hx hx--gear"><h4>Equipamento <small>Ferraria e Forja Mítica</small></h4>
           <div class="hgear">${Object.entries(GEAR_SLOTS).map(([slot, [, nm, sic]]) => { const g = GEAR[h.gear[slot]]; return `<div class="hslot${g ? ' is-on' : ''}${slot === 'relic' ? ' hslot--myth' : ''}">
             <span class="hslot__ic${g ? '' : ' is-empty'}"><img src="${g ? gearIcon(h.gear[slot]) : UIC(sic)}" alt=""></span><div><small>${nm}</small><b>${g ? g.name : '— vazio —'}</b>${g ? `<small>${gearText(g)}</small>` : ''}</div>${g ? `${this.socketsHtml(h.gear[slot])}<button class="hslot__off" data-equip="${h.gear[slot]}" title="Tirar (volta para a bolsa)">✕</button>` : ''}</div>`; }).join('')}</div>
           ${this.mythicHtml(h)}
           ${st.items.length ? `<h4>Bolsa de itens <small>clique para vestir ou tirar · pega de outro herói se ele estiver usando</small></h4><div class="hitems">${st.items.map(id => { const who = st.heroes.find(o => o !== h && Object.values(o.gear).includes(id)), on = Object.values(h.gear).includes(id);
             return `<button class="hitem${on ? ' is-on' : ''}${who ? ' is-other' : ''}" data-equip="${id}" title="${gearText(GEAR[id])}"><img src="${gearIcon(id)}" alt=""><b>${GEAR[id].name}</b><small>${on ? '✓ vestido' : who ? `com ${heroShort(who.def)}` : 'na bolsa'}</small></button>`; }).join('')}</div>` : '<p class="hero-note">Nenhum item ainda: os materiais vêm dos covis de monstros e da Masmorra.</p>'}
         </section>
-        <section class="hx"><h4>Ascensão <span class="hstars">${'★'.repeat(h.stars)}${'☆'.repeat(Math.max(0, st.heroMaxStars(h) - h.stars))}</span> <small>máximo ${st.heroMaxStars(h)}★ (${R.name})</small></h4>
+        <section class="hx hx--asc"><h4>Ascensão <span class="hstars">${'★'.repeat(h.stars)}${'☆'.repeat(Math.max(0, st.heroMaxStars(h) - h.stars))}</span> <small>máximo ${st.heroMaxStars(h)}★ (${R.name})</small></h4>
           ${A ? `<p class="hero-note">No nível ${cap}: +10 níveis, +10% vida e ataque e habilidades 25% mais fortes${h.stars === 0 ? `. <b>Libera ${HERO_SKILLS[D.skills[2]]?.name ?? 'a 3ª habilidade'}.</b>` : '.'} Exige Castelo Nv ${A.castle}.</p>
             <div class="hcost">${costHtml(A.need, st)}<span class="cost${(st.frags[h.def] ?? 0) < A.frags ? ' is-short' : ''}"><img src="assets/ui/res/frag.png" alt="Fragmentos">${st.frags[h.def] ?? 0}/${A.frags}</span></div>
             <button class="sbtn hasc${aWhy ? ' is-off' : ''}" data-ascend>✨ Ascender</button>${aWhy ? `<small class="bad">${aWhy}</small>` : ''}`
@@ -6141,6 +6153,7 @@ class HUD {
         </div>
       </div>`;
     this.collectPortraits($('#heroBody'));
+    const tb = $('#talTabBadge'); tb.textContent = free; tb.hidden = !free;   // pontos de talento para gastar
     this.fillHeroSheet();
     this.heroKey = this.heroStateKey();
   }
@@ -6153,7 +6166,8 @@ class HUD {
       const D = HEROES[h.def], ic = h.where === 'march' ? '⚔' : h.where === 'sanct' ? '🌙' : h.where === 'expedition' ? (st.expDone(h) ? '🎁' : '🧭') : st.heroWounded(h) ? '🩹' : '';
       return `<button class="hrc rar-b--${D.rarity}${h.id === sel.id ? ' is-on' : ''}" data-hsel="${h.id}" title="${D.name} · ${RARITY[D.rarity].name}">
         ${this.heroPortrait(h, 54, 'pt hrc__pt')}<b>${heroShort(h.def)}</b><small>Nv ${h.lv}${h.stars ? ' ' + '★'.repeat(h.stars) : ''}</small>${ic ? `<i>${ic}</i>` : ''}</button>`;
-    }).join('') + `<button class="hrc hrc--add" data-gotavern title="Recrutar heróis na Taverna"><span>🍺</span><b>Recrutar</b><small>na Taverna</small></button>`;
+    }).join('') + (st.tavernLevel() ? `<button class="hrc hrc--add" data-gotavern title="Recrutar heróis na Taverna"><span>🍺</span><b>Recrutar</b><small>na Taverna</small></button>`
+      : `<button class="hrc hrc--add is-locked" data-gotavern title="Precisa da Taverna construída na vila"><span>🍺</span><b>Recrutar</b><small>🔒 precisa Taverna</small></button>`);
     this.collectPortraits($('#heroRoster'));
   }
   /** Taverna: recrutar (×1, ×10, grátis), resultado e catálogo com fragmentos */
@@ -6243,7 +6257,7 @@ class HUD {
             ${card('hf__card--gold', 'PODER DA MARCHA', `⚔ ${fmt2(D.march)}`, `liderando ${val.lead} tropas`)}
           </div>
           <div class="hf__btns">
-            <button class="hf__btn" data-htab="cmd">🚩 Talentos e equipamento</button>
+            <button class="hf__btn" data-htab="cmd">🎒 Habilidades e itens</button><button class="hf__btn" data-htab="tal">🚩 Talentos</button>
             <button class="hf__btn hf__btn--gold" data-hcopy>📋 Copiar ficha</button>
           </div>
         </div>
@@ -6279,7 +6293,9 @@ class HUD {
   setHeroTab(t) {
     this.heroTab = t;
     document.querySelectorAll('#heroTabs [data-htab]').forEach(b => b.classList.toggle('is-on', b.dataset.htab === t));
-    $('#heroFicha').hidden = t !== 'ficha'; $('#heroBody').hidden = t !== 'cmd'; $('#heroExp').hidden = t !== 'exp';
+    $('#heroFicha').hidden = t !== 'ficha'; $('#heroBody').hidden = t !== 'cmd' && t !== 'tal'; $('#heroExp').hidden = t !== 'exp';
+    $('#heroBody').dataset.view = t === 'tal' ? 'tal' : 'kit';
+    $('#heroMsg').hidden = true;
     if (t === 'exp') this.fillExp();
   }
   /* ---------- expedições ---------- */
