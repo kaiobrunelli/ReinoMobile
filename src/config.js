@@ -6,7 +6,7 @@ export const packUrl = p => encodeURI(PACK + p);
 export const ICON = n => packUrl(`UI Elements/UI Elements/Icons/Icon_${String(n).padStart(2, '0')}.png`);
 // número = ícone do pacote (Icon_0N) · texto = arquivo próprio (assets/ui/res)
 export const RES_ICON = { gold: 3, wood: 2, meat: 4, plank: 'assets/ui/res/plank.png', iron: 'assets/ui/res/iron.png', steel: 'assets/ui/res/steel.png', crystal: 'assets/ui/res/crystal.png', arcane: 'assets/ui/res/arcane.png' };
-export const RES_NAME = { gold: 'Ouro', wood: 'Madeira', meat: 'Carne', plank: 'Madeira refinada', iron: 'Ferro', steel: 'Aço', crystal: 'Cristal bruto', arcane: 'Gema arcana' };
+export const RES_NAME = { gold: 'Ouro', wood: 'Madeira', meat: 'Carne', plank: 'Madeira nobre', iron: 'Ferro', steel: 'Aço', crystal: 'Cristal bruto', arcane: 'Gema arcana' };
 export const RES_COLOR = { gold: '#ffd84a', wood: '#d7f08a', meat: '#ff9f8a', plank: '#f2d39a', iron: '#cfd3da', steel: '#9fd0ff', crystal: '#c9a8ff', arcane: '#e0b3ff' };
 // materiais dos covis e drops da masmorra (ícones em assets/ui/res)
 Object.assign(RES_NAME, { bone: 'Osso Antigo', hide: 'Couro Goblin', shadow: 'Essência Sombria', shell: 'Casco de Fera', horn: 'Chifre de Chefe', star: 'Fragmento Estelar', abyss: 'Núcleo Abissal', seal: 'Selo de Recrutamento' });
@@ -16,7 +16,9 @@ for (const k of ['bone', 'hide', 'shadow', 'shell', 'horn', 'star', 'abyss']) RE
 /* ícones de interface (arte própria, assets/ui/icons — tools/recortar-icones.js): nome → arquivo */
 export const UIC = n => `assets/ui/icons/${n}.png`;
 // recursos com ícone novo no HUD e nos painéis (os outros seguem com o do pacote / assets/ui/res)
-export const RES_UIC = { gold: 'coins', wood: 'log', meat: 'meat', crystal: 'crystal_purple' };
+export const RES_UIC = { gold: 'coins', wood: 'log', meat: 'meat', crystal: 'crystal_purple',
+  // materiais da Ferraria com arte pintada (tools/icones-oficina.js)
+  plank: 'plank_stack', iron: 'iron_bars', steel: 'steel_bars', arcane: 'arcane_gem' };
 export const resIcon = k => RES_UIC[k] ? UIC(RES_UIC[k]) : typeof RES_ICON[k] === 'number' ? ICON(RES_ICON[k]) : encodeURI(RES_ICON[k] ?? '');
 
 /* Cores (times). O jogador é sempre o Azul; os acampamentos usam as outras cores. */
@@ -351,10 +353,10 @@ export const SHOP_ORDER = ['lumber', 'mine', 'farm', 'house', 'barracks', 'arche
 /* Ferraria: receitas por nível (quanto de entrada para 1 de saída) · Mercado: preço do ferro em ouro por nível */
 // time: segundos por unidade (cada pedido entra na fila da Oficina) · CRAFT_QUEUE: vagas da fila por nível
 export const RECIPES = {
-  plank: { name: 'Refinar madeira', out: 'plank', time: 5,  in: lv => ({ wood: [3, 2.5, 2][lv - 1] }) },
-  steel: { name: 'Forjar aço',      out: 'steel', time: 10, in: lv => ({ iron: [2, 1.75, 1.5][lv - 1], plank: 1 }) },
+  plank: { name: 'Tratar madeira', desc: 'Toras secas e fortes: vão no aço e nas armaduras', out: 'plank', time: 5,  in: lv => ({ wood: [3, 2.5, 2][lv - 1] }) },
+  steel: { name: 'Forjar aço',      desc: 'Armas, armaduras e o Cavaleiro de Aço', out: 'steel', time: 10, in: lv => ({ iron: [2, 1.75, 1.5][lv - 1], plank: 1 }) },
   // cristal bruto (achado nos campos do mundo) → gema arcana (gasta para treinar Magos)
-  arcane: { name: 'Lapidar cristal', out: 'arcane', time: 12, in: lv => ({ crystal: 1, gold: [30, 25, 20][lv - 1] }) },
+  arcane: { name: 'Lapidar gema', desc: 'Treina Magos e forja relíquias míticas', out: 'arcane', time: 12, in: lv => ({ crystal: 1, gold: [30, 25, 20][lv - 1] }) },
 };
 export const CRAFT_QUEUE = [10, 15, 20];
 export const IRON_PRICE = [12, 10, 8];

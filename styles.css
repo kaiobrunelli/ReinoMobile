@@ -1331,3 +1331,68 @@ img[src*="assets/ui/icons/"]{image-rendering:auto}
 .nrow.is-new{background:#fff6d8;font-weight:700}
 .stip__foes{background:rgba(43,29,19,.12)}
 .stip__foes .k{color:#8a5a12}
+
+/* ===== Ferraria v2: uma receita por linha · medalhão com o estoque · ingredientes mostram quanto você tem ===== */
+.fg-grid{grid-template-columns:1fr;gap:12px}
+.fgc{display:grid;grid-template-columns:78px minmax(0,1fr) auto;grid-template-areas:"medal head time" "medal recipe recipe" "foot foot foot";gap:8px 12px;align-items:center;padding:4px 6px 2px}
+.fgc__medal{grid-area:medal;position:relative;display:grid;place-items:center;width:78px;height:78px;border-radius:50%;
+  background:radial-gradient(circle at 50% 38%,#6a4828,#24160d 72%);box-shadow:inset 0 0 0 3px #c99a4a,inset 0 0 0 6px #2b1d13,0 3px 0 rgba(0,0,0,.3)}
+.fgc__medal img{width:60px;height:60px;filter:drop-shadow(0 3px 2px rgba(0,0,0,.5))}
+.fgc__medal b{position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);min-width:32px;padding:1px 9px;border-radius:999px;background:#2b1d13;box-shadow:0 0 0 2px #c99a4a;color:#ffe9b8;font-size:14px;line-height:1.35;text-align:center;white-space:nowrap}
+.fgc__head{grid-area:head;display:grid;gap:2px;min-width:0}
+.fgc__head b{font-size:19px;color:#ffe9b8;text-shadow:0 2px 0 rgba(0,0,0,.35)}
+.fgc__head small{font-size:13px;line-height:1.2;color:#e8d3b0}
+.fgc__t{grid-area:time;align-self:start;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.fgc__t img{width:18px;height:18px}
+.fgc__recipe{grid-area:recipe;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:6px;padding:6px 8px;border-radius:12px;background:rgba(0,0,0,.25)}
+.fgi{display:grid;grid-template-columns:auto auto;grid-template-rows:auto auto;align-items:center;column-gap:5px;padding:3px 9px 3px 4px;border-radius:10px;
+  background:rgba(255,233,184,.08);box-shadow:inset 0 0 0 1px rgba(255,233,184,.18)}
+.fgi img{grid-row:1 / 3;width:34px;height:34px;filter:drop-shadow(0 2px 0 rgba(0,0,0,.35))}
+.fgi b{font-size:18px;line-height:1;color:var(--cream)}
+.fgi small{font-size:11px;line-height:1.15;color:#bfa98a;white-space:nowrap}
+.fgi small::before{content:'tem '}
+.fgi.is-short{background:rgba(226,83,63,.16);box-shadow:inset 0 0 0 2px #e2533f}
+.fgi.is-short b,.fgi.is-short small{color:#ff9b8a}
+.fgi--out{background:linear-gradient(#6a4a1c,#3e2a10);box-shadow:inset 0 0 0 2px #e0b24a}
+.fgi--out small{color:#f2c76b}.fgi--out small::before{content:''}
+.fgc__plus,.fgc__arrow{font-style:normal;font-weight:800;color:#f2c76b;font-size:18px}
+.fgc__arrow{font-size:22px;margin:0 2px}
+.fgc__foot{grid-area:foot;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px}
+.fgc__can{font-size:13px;text-align:left}
+.fgc__btns{gap:4px}
+.fgc__max{min-width:88px}
+.fgc__max{border-image-source:var(--k-stone)}
+.fgc__max:not(.is-off){border-image-source:url(assets/ui/kit/btn-gold.png);text-shadow:0 2px 0 #6a3e08}
+.fg-now__anvil img{width:46px;height:46px;filter:drop-shadow(0 2px 2px rgba(0,0,0,.5))}
+/* lateral fixa com os materiais (abas de equipamento) */
+.fg-gearwrap{display:grid;grid-template-columns:minmax(0,1fr) 176px;gap:12px;align-items:start}
+.fg-gearmain{display:grid;gap:8px;min-width:0}
+.fg-gearmain .rgrid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.fg-side{position:sticky;top:0;z-index:2;display:grid;gap:3px;padding:10px 8px 12px;border-radius:14px;color:var(--cream);
+  background:linear-gradient(#4a3220,#2e1f14);box-shadow:inset 0 0 0 2px #c99a4a,inset 0 0 0 4px #2b1d13,0 4px 0 rgba(0,0,0,.25)}
+.fg-side h4{display:flex;align-items:center;justify-content:center;gap:6px;margin:0 0 2px;font-size:16px;color:#ffe9b8}
+.fg-side h4 img{width:26px;height:26px}
+.fg-side__t{margin-top:5px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#c9a46a}
+.fg-side__list{display:grid;gap:3px}
+.fg-mat{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:6px;padding:2px 7px 2px 2px;border-radius:8px;background:rgba(255,233,184,.06);transition:background .15s,box-shadow .15s}
+.fg-mat img{width:28px;height:28px;filter:drop-shadow(0 1px 0 rgba(0,0,0,.4))}
+.fg-mat em{overflow:hidden;font-size:12px;font-style:normal;line-height:1.1;color:#e8d3b0;text-overflow:ellipsis;white-space:nowrap}
+.fg-mat b{font-size:15px}
+.fg-mat.is-zero img{filter:grayscale(1);opacity:.4}
+.fg-mat.is-zero em,.fg-mat.is-zero b{opacity:.45}
+.fg-mat.is-need{background:rgba(242,199,107,.22);box-shadow:inset 0 0 0 2px #f2c76b}
+.fg-mat.is-need.is-short{background:rgba(226,83,63,.22);box-shadow:inset 0 0 0 2px #e2533f}
+@media (max-width:640px){
+  .fg-gearwrap{grid-template-columns:1fr}
+  .fg-side{position:static;order:-1}
+  .fg-side__list{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+  .fgc{grid-template-columns:64px minmax(0,1fr) auto}.fgc__medal{width:64px;height:64px}.fgc__medal img{width:48px;height:48px}
+}
+/* lateral de materiais mais compacta: cabe inteira na janela */
+.fg-side{gap:2px;padding:8px 7px 10px;max-height:calc(86vh - 90px);overflow-y:auto;scrollbar-width:thin}
+.fg-side h4{font-size:15px}.fg-side h4 img{width:22px;height:22px}
+.fg-side__t{margin-top:3px;font-size:10px}
+.fg-side__list{gap:2px}
+.fg-mat{grid-template-columns:24px minmax(0,1fr) auto;gap:5px;padding:1px 6px 1px 2px}
+.fg-mat img{width:24px;height:24px}
+.fg-mat b{font-size:14px}

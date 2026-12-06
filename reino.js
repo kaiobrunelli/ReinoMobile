@@ -12,7 +12,7 @@ const packUrl = p => encodeURI(PACK + p);
 const ICON = n => packUrl(`UI Elements/UI Elements/Icons/Icon_${String(n).padStart(2, '0')}.png`);
 // número = ícone do pacote (Icon_0N) · texto = arquivo próprio (assets/ui/res)
 const RES_ICON = { gold: 3, wood: 2, meat: 4, plank: 'assets/ui/res/plank.png', iron: 'assets/ui/res/iron.png', steel: 'assets/ui/res/steel.png', crystal: 'assets/ui/res/crystal.png', arcane: 'assets/ui/res/arcane.png' };
-const RES_NAME = { gold: 'Ouro', wood: 'Madeira', meat: 'Carne', plank: 'Madeira refinada', iron: 'Ferro', steel: 'Aço', crystal: 'Cristal bruto', arcane: 'Gema arcana' };
+const RES_NAME = { gold: 'Ouro', wood: 'Madeira', meat: 'Carne', plank: 'Madeira nobre', iron: 'Ferro', steel: 'Aço', crystal: 'Cristal bruto', arcane: 'Gema arcana' };
 const RES_COLOR = { gold: '#ffd84a', wood: '#d7f08a', meat: '#ff9f8a', plank: '#f2d39a', iron: '#cfd3da', steel: '#9fd0ff', crystal: '#c9a8ff', arcane: '#e0b3ff' };
 // materiais dos covis e drops da masmorra (ícones em assets/ui/res)
 Object.assign(RES_NAME, { bone: 'Osso Antigo', hide: 'Couro Goblin', shadow: 'Essência Sombria', shell: 'Casco de Fera', horn: 'Chifre de Chefe', star: 'Fragmento Estelar', abyss: 'Núcleo Abissal', seal: 'Selo de Recrutamento' });
@@ -22,7 +22,9 @@ for (const k of ['bone', 'hide', 'shadow', 'shell', 'horn', 'star', 'abyss']) RE
 /* ícones de interface (arte própria, assets/ui/icons — tools/recortar-icones.js): nome → arquivo */
 const UIC = n => `assets/ui/icons/${n}.png`;
 // recursos com ícone novo no HUD e nos painéis (os outros seguem com o do pacote / assets/ui/res)
-const RES_UIC = { gold: 'coins', wood: 'log', meat: 'meat', crystal: 'crystal_purple' };
+const RES_UIC = { gold: 'coins', wood: 'log', meat: 'meat', crystal: 'crystal_purple',
+  // materiais da Ferraria com arte pintada (tools/icones-oficina.js)
+  plank: 'plank_stack', iron: 'iron_bars', steel: 'steel_bars', arcane: 'arcane_gem' };
 const resIcon = k => RES_UIC[k] ? UIC(RES_UIC[k]) : typeof RES_ICON[k] === 'number' ? ICON(RES_ICON[k]) : encodeURI(RES_ICON[k] ?? '');
 
 /* Cores (times). O jogador é sempre o Azul; os acampamentos usam as outras cores. */
@@ -357,10 +359,10 @@ const SHOP_ORDER = ['lumber', 'mine', 'farm', 'house', 'barracks', 'archery', 'm
 /* Ferraria: receitas por nível (quanto de entrada para 1 de saída) · Mercado: preço do ferro em ouro por nível */
 // time: segundos por unidade (cada pedido entra na fila da Oficina) · CRAFT_QUEUE: vagas da fila por nível
 const RECIPES = {
-  plank: { name: 'Refinar madeira', out: 'plank', time: 5,  in: lv => ({ wood: [3, 2.5, 2][lv - 1] }) },
-  steel: { name: 'Forjar aço',      out: 'steel', time: 10, in: lv => ({ iron: [2, 1.75, 1.5][lv - 1], plank: 1 }) },
+  plank: { name: 'Tratar madeira', desc: 'Toras secas e fortes: vão no aço e nas armaduras', out: 'plank', time: 5,  in: lv => ({ wood: [3, 2.5, 2][lv - 1] }) },
+  steel: { name: 'Forjar aço',      desc: 'Armas, armaduras e o Cavaleiro de Aço', out: 'steel', time: 10, in: lv => ({ iron: [2, 1.75, 1.5][lv - 1], plank: 1 }) },
   // cristal bruto (achado nos campos do mundo) → gema arcana (gasta para treinar Magos)
-  arcane: { name: 'Lapidar cristal', out: 'arcane', time: 12, in: lv => ({ crystal: 1, gold: [30, 25, 20][lv - 1] }) },
+  arcane: { name: 'Lapidar gema', desc: 'Treina Magos e forja relíquias míticas', out: 'arcane', time: 12, in: lv => ({ crystal: 1, gold: [30, 25, 20][lv - 1] }) },
 };
 const CRAFT_QUEUE = [10, 15, 20];
 const IRON_PRICE = [12, 10, 8];
@@ -5293,7 +5295,7 @@ function levelInfo(type, lv) {
   if (d.housing) return [['Moradia', d.housing[lv - 1]]];
   if (type === 'castle') return [...perkRows(type, lv), ['Prédios até', `Nv ${Math.min(3, lv + 1)}`], ['Tropas até', `Nv ${lv}`], ['Casas', BUILDINGS.house.limit[lv - 1]], ['Geradores (cada)', BUILDINGS.lumber.limit[lv - 1]]];
   if (d.market) return [['Preço do ferro', `${IRON_PRICE[lv - 1]} ouro`]];
-  if (d.forge) return [...perkRows(type, lv), ['Madeira por refinada', num(RECIPES.plank.in(lv).wood)], ['Ferro por aço', num(RECIPES.steel.in(lv).iron)],
+  if (d.forge) return [...perkRows(type, lv), ['Madeira por madeira nobre', num(RECIPES.plank.in(lv).wood)], ['Ferro por aço', num(RECIPES.steel.in(lv).iron)],
     ['Ouro por gema arcana', RECIPES.arcane.in(lv).gold], ['Fila da oficina', CRAFT_QUEUE[lv - 1]]];
   if (type === 'stable') return [...perkRows(type, lv), ['XP dos heróis', `+${Math.round(STABLE_XP[lv - 1] * 100)}%`]];
   if (d.mythic) return [['Desconto nas relíquias', MYTH_DISCOUNT[lv - 1] ? `-${Math.round(MYTH_DISCOUNT[lv - 1] * 100)}%` : 'nenhum']];
@@ -5301,7 +5303,7 @@ function levelInfo(type, lv) {
   if (d.trains) return [['Treino por tropa', `${num(trainTimeOf({ type, level: lv }))}s`], ['Vagas na fila', queueMaxOf({ type, level: lv })], ['Tropas até', `Nv ${lv}`],
     ...perkRows(type, lv),
     ...(type === 'monastery' ? [['Herói ferido se recupera', `${Math.round(HERO.woundCut[lv] * 100)}% mais rápido`]] : []),
-    ...(d.forge ? [['Madeira por refinada', num(RECIPES.plank.in(lv).wood)], ['Ferro por aço', num(RECIPES.steel.in(lv).iron)], ['Ouro por gema arcana', RECIPES.arcane.in(lv).gold]] : [])];
+    ...(d.forge ? [['Madeira por madeira nobre', num(RECIPES.plank.in(lv).wood)], ['Ferro por aço', num(RECIPES.steel.in(lv).iron)], ['Ouro por gema arcana', RECIPES.arcane.in(lv).gold]] : [])];
   return [];
 }
 /* ícones da barra de ações: recorte [x, y, w, h] dos círculos em assets/ui/action-icons.webp (2000×2000) */
@@ -5861,12 +5863,18 @@ class HUD {
   /* ---------------- herói ---------------- */
   openHero() { this.fillHero(); this.setHeroTab(this.heroTab ?? 'ficha'); this.show('#hero'); }
   fillHero() {
+    const SCROLL = ['.banner', '.hero-card', '.htrees', '.hero-talents', '#heroFicha', '.hroster'], hm = $('#hero');
+    const keep = SCROLL.map(s => [s, hm.querySelector(s)?.scrollTop ?? 0, hm.querySelector(s)?.scrollLeft ?? 0]);
+    this.fillHeroInner();
+    for (const [s, top, left] of keep) { const e = hm.querySelector(s); if (e) { e.scrollTop = top; e.scrollLeft = left; } }
+  }
+  fillHeroInner() {
     this.fillRoster();
     const st = this.g.state, h = st.hero, D = st.heroDef(h), R = RARITY[D.rarity], u = st.heroStats(h);
     const has = h.where !== 'none';
     const left = Math.max(0, Math.ceil(h.woundUntil - st.now)), mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     const status = !has ? '<span class="bad">Nenhum herói · recrute na Taverna</span>'
-      : st.heroWounded() ? `<span class="bad">🩹 Ferido · volta em ${mmss(left)}</span>`
+      : st.heroWounded() ? `<span class="bad">🩹 Ferido · volta em <b data-hwound>${mmss(left)}</b></span>`
       : h.where === 'sanct' ? '<span class="mid">🌙 Treinando no Santuário</span>'
       : h.where === 'march' ? '<span class="mid">⚔ Liderando uma marcha</span>' : '<span class="ok">✓ Pronto na vila</span>';
     const cap = st.heroCap(), max = h.lv >= cap, need = HERO.xpNeed(h.lv), free = st.heroPointsFree(), A = h.stars < st.heroMaxStars(h) ? st.ascendCost(h) : null, aWhy = st.ascendCheck();
@@ -6068,7 +6076,7 @@ class HUD {
     document.querySelectorAll('#heroTabs [data-htab]').forEach(b => b.classList.toggle('is-on', b.dataset.htab === t));
     $('#heroFicha').hidden = t !== 'ficha'; $('#heroBody').hidden = t === 'ficha';
   }
-  heroStateKey() { const st = this.g.state, h = st.hero; return [st.heroSel, st.heroes.length, h.where, st.items.length, JSON.stringify(st.frags), h.lv, h.xp, JSON.stringify(h.talents), h.stars, JSON.stringify(h.gear), !!st.sanct, MATERIALS.map(k => st.res[k]).join(','), Math.ceil(Math.max(0, h.woundUntil - st.now)), st.army.hero, st.away.hero, st.unitLevel.hero].join('|'); }
+  heroStateKey() { const st = this.g.state, h = st.hero; return [st.heroSel, st.heroes.length, h.where, st.items.length, JSON.stringify(st.frags), h.lv, h.xp, JSON.stringify(h.talents), h.stars, JSON.stringify(h.gear), !!st.sanct, MATERIALS.map(k => st.res[k]).join(','), st.heroWounded(), st.army.hero, st.away.hero, st.unitLevel.hero].join('|'); }
   /** quantos pedidos dessa receita cabem na fila e dá para pagar agora */
   craftMax(r, id) {
     const st = this.g.state, room = st.craftQueueMax(r) - r.craftQ.length - (r.craft ? 1 : 0);
@@ -6080,13 +6088,15 @@ class HUD {
     const st = this.g.state, q = s2 => P.querySelector(s2);
     if (!q('[data-fgname]')) return;
     const c = r.craft;
-    q('[data-fgname]').textContent = c ? `Forjando: ${RECIPES[c.id].name}` : 'Oficina parada';
-    q('[data-fgleft]').textContent = c ? `falta ${Math.max(0, Math.ceil(c.end - st.now))}s · ${r.craftQ.length} na fila` : 'escolha o que produzir abaixo';
+    setText(q('[data-fgname]'), c ? `Forjando: ${RECIPES[c.id].name}` : 'Oficina parada');
+    setText(q('[data-fgleft]'), c ? `falta ${Math.max(0, Math.ceil(c.end - st.now))}s · ${r.craftQ.length} na fila` : 'escolha o que produzir abaixo');
     q('[data-fgbar]').style.width = c ? Math.min(100, (st.now - c.start) / (c.end - c.start) * 100) + '%' : '0%';
     P.querySelector('.fg-now').classList.toggle('is-on', !!c);
-    P.querySelectorAll('[data-fgstock]').forEach(e => { e.textContent = fmt(st.res[e.dataset.fgstock] ?? 0); });
-    P.querySelectorAll('[data-fgcan]').forEach(e => { const n = this.craftMax(r, e.dataset.fgcan); e.textContent = n ? `Dá para pedir ${n} agora` : 'Falta material ou a fila está cheia'; e.classList.toggle('bad', !n); });
-    P.querySelectorAll('.fgc__max').forEach(b => { const n = this.craftMax(r, b.dataset.craft.split(':')[0]); b.textContent = n ? `Máx (${n})` : 'Máx'; });
+    P.querySelectorAll('[data-fgstock]').forEach(e => setText(e, fmt(st.res[e.dataset.fgstock] ?? 0)));
+    P.querySelectorAll('[data-fgneed]').forEach(e => { const [k, v] = e.dataset.fgneed.split(':'), n = st.res[k] ?? 0; e.classList.toggle('is-short', n < +v); setText(e.querySelector('small'), fmt(n)); });
+    const full = r.craftQ.length + (r.craft ? 1 : 0) >= st.craftQueueMax(r);
+    P.querySelectorAll('[data-fgcan]').forEach(e => { const n = this.craftMax(r, e.dataset.fgcan); setText(e, n ? `✓ Dá para pedir ${n} agora` : full ? '⏳ A fila da oficina está cheia' : '✕ Falta material'); e.classList.toggle('bad', !n); });
+    P.querySelectorAll('.fgc__max').forEach(b => { const n = this.craftMax(r, b.dataset.craft.split(':')[0]); setText(b, n ? `Máx (${n})` : 'Máx'); });
   }
   /** popup de um herói (coleção ou catálogo da Taverna): o que ele faz de diferente */
   showHeroTip(defId, h, rect) {
@@ -6381,25 +6391,26 @@ class HUD {
         </div>`;
     const craft = d.forge && r.level > 0 ? `
       <div class="fg-now">
-        <span class="fg-now__anvil">⚒</span>
+        <span class="fg-now__anvil"><img src="${QIC('anvil')}" alt=""></span>
         <div class="fg-now__info"><b data-fgname>Oficina parada</b><small data-fgleft>escolha o que produzir abaixo</small><div class="fg-now__bar"><i data-fgbar></i></div></div>
         <div class="queue queue--craft" data-craftq></div>
       </div>
       <div class="fg-grid">${Object.entries(RECIPES).map(([id, rc]) => `
-        <div class="fgc">
-          <div class="fgc__top"><img class="fgc__out" src="${resIcon(rc.out)}" alt="">
-            <div><b>${rc.name}</b><small>Estoque: <span data-fgstock="${rc.out}">${fmt(st.res[rc.out] ?? 0)}</span> ${RES_NAME[rc.out].toLowerCase()}</small></div>
-            <span class="fgc__t">⏱ ${num(st.craftTime(id))}s</span></div>
-          <div class="fgc__recipe">${costHtml(recipeCost(id, r.level, 1), st)}<i>➜</i><span class="cost"><img src="${resIcon(rc.out)}" alt="">1</span></div>
-          <small class="fgc__can" data-fgcan="${id}"></small>
-          <div class="fgc__btns">${[1, 5, 10].map(n => `<button class="sbtn craft__btn" data-craft="${id}:${n}">×${n}</button>`).join('')}<button class="sbtn craft__btn fgc__max" data-craft="${id}:max">Máx</button></div>
+        <div class="fgc fgc--${id}">
+          <span class="fgc__medal" title="Você tem"><img src="${resIcon(rc.out)}" alt=""><b data-fgstock="${rc.out}">${fmt(st.res[rc.out] ?? 0)}</b></span>
+          <div class="fgc__head"><b>${rc.name}</b><small>${rc.desc ?? ''}</small></div>
+          <span class="fgc__t" title="Tempo por unidade"><img src="${UIC('hourglass')}" alt="">${num(st.craftTime(id))}s</span>
+          <div class="fgc__recipe">${Object.entries(recipeCost(id, r.level, 1)).map(([k, v]) => `<span class="fgi${(st.res[k] ?? 0) < v ? ' is-short' : ''}" data-fgneed="${k}:${v}" title="${RES_NAME[k]}: precisa ${v}, você tem ${fmt(st.res[k] ?? 0)}"><img src="${resIcon(k)}" alt=""><b>${v}</b><small>${fmt(st.res[k] ?? 0)}</small></span>`).join('<i class="fgc__plus">+</i>')}
+            <i class="fgc__arrow">➜</i><span class="fgi fgi--out" title="${RES_NAME[rc.out]}"><img src="${resIcon(rc.out)}" alt=""><b>1</b><small>${RES_NAME[rc.out]}</small></span></div>
+          <div class="fgc__foot"><small class="fgc__can" data-fgcan="${id}"></small>
+          <div class="fgc__btns">${[1, 5, 10].map(n => `<button class="sbtn craft__btn" data-craft="${id}:${n}">×${n}</button>`).join('')}<button class="sbtn craft__btn fgc__max" data-craft="${id}:max">Máx</button></div></div>
         </div>`).join('')}</div>` : '';
     const gearCard = (id, g, at) => { const have = st.items.includes(id), who = st.heroes.find(h => Object.values(h.gear).includes(id)),
         mine = st.heroes.length && st.hero.gear[g.slot] === id, hn = st.heroes.length ? heroShort(st.hero.def) : '';
       const btns = !have ? `<button class="sbtn craft__btn" data-forgegear="${id}:${at}">Forjar</button>`
         : `<span class="rcard__have">✓ ${who ? `Com ${heroShort(who.def)}` : 'Na bolsa'}</span>${st.heroes.length ? `<button class="sbtn craft__btn${mine ? ' is-red' : ''}" data-gearequip="${id}">${mine ? 'Tirar' : `Vestir em ${hn}`}</button>` : ''}`;
       return `
-        <div class="rcard rcard--gear${have ? ' is-have' : ''}${at === 'mythic' ? ' rcard--myth' : ''}">
+        <div class="rcard rcard--gear${have ? ' is-have' : ''}${at === 'mythic' ? ' rcard--myth' : ''}" data-gneed="${id}">
           <img class="rcard__ic rcard__ic--gear" src="${gearIcon(id)}" alt="">
           <b class="rcard__name">${g.name}</b>
           <small class="rcard__t">${gearText(g)}</small>
@@ -6410,8 +6421,13 @@ class HUD {
       + Object.entries(GEAR_SLOTS).filter(([slot]) => Object.values(GEAR).some(g => g.at === at && g.slot === slot)).map(([slot, [, nm, sic]]) => `
       <h4 class="pnl__sub pnl__sub--ic"><img src="${UIC(sic)}" alt="">${nm}</h4><div class="rgrid">${Object.entries(GEAR).filter(([, g]) => g.at === at && g.slot === slot).map(([id, g]) => gearCard(id, g, at)).join('')}</div>`).join('');
     const tavern = d.tavern && r.level > 0 ? this.tavernHtml() : '';
-    const gearTab = r.level > 0 && d.forge ? gearCards('forge') : '';   // Ferraria: aba própria
-    const gear = r.level > 0 && d.mythic ? gearCards('mythic') : '';
+    // lateral fixa com todos os materiais de forja: o que você tem (apagado = nenhum) · passar o mouse num item marca o que ele pede
+    const MAT_GROUPS = [['Básicos', ['gold', 'wood']], ['Da Ferraria', ['plank', 'iron', 'steel', 'crystal', 'arcane']], ['Covis de monstros', ['bone', 'hide', 'shadow', 'shell', 'horn']], ['Masmorra · raros', ['star', 'abyss']]];
+    const matSide = () => `<aside class="fg-side"><h4><img src="${UIC('backpack')}" alt="">Seus materiais</h4>${MAT_GROUPS.map(([t, ks]) => `<small class="fg-side__t">${t}</small>
+      <div class="fg-side__list">${ks.map(k => `<span class="fg-mat${(st.res[k] ?? 0) > 0 ? '' : ' is-zero'}" data-fgmat="${k}" title="${RES_NAME[k]}"><img src="${resIcon(k)}" alt=""><em>${RES_NAME[k]}</em><b>${fmt(st.res[k] ?? 0)}</b></span>`).join('')}</div>`).join('')}</aside>`;
+    const withSide = html => `<div class="fg-gearwrap"><div class="fg-gearmain">${html}</div>${matSide()}</div>`;
+    const gearTab = r.level > 0 && d.forge ? withSide(gearCards('forge')) : '';   // Ferraria: aba própria
+    const gear = r.level > 0 && d.mythic ? withSide(gearCards('mythic')) : '';
     const market = d.market && r.level > 0 ? `
       <div class="rgrid rgrid--one">${card('iron', 'Comprar ferro', { gold: IRON_PRICE[r.level - 1] }, 'iron', 'Usado na Ferraria para forjar aço', qty('buy', 'iron', [1, 5, 10, 25]))}</div>` : '';
     // tropa que exige outro prédio (ex.: Cavaleiro de Aço só depois da Ferraria)
@@ -6462,6 +6478,12 @@ class HUD {
       ${work ? `<div class="ppage${tab === 'work' ? ' is-on' : ''}" data-ppage="work">${tavern}${craft}${gear}${market}${train}</div>` : ''}
       ${gearTab ? `<div class="ppage${tab === 'gear' ? ' is-on' : ''}" data-ppage="gear">${gearTab}</div>` : ''}`;
     this.collectPortraits($('#panel'));
+    // passar o mouse num equipamento marca na lateral os materiais que ele pede (vermelho = falta)
+    $('#panel').querySelectorAll('[data-gneed]').forEach(card => {
+      const mark = on => { const need = on ? st.gearCost(card.dataset.gneed) : null;
+        $('#panel').querySelectorAll('[data-fgmat]').forEach(m => { const k = m.dataset.fgmat, v = need?.[k]; m.classList.toggle('is-need', !!v); m.classList.toggle('is-short', !!v && (st.res[k] ?? 0) < v); }); };
+      card.onpointerenter = () => mark(true); card.onpointerleave = () => mark(false);
+    });
     this.show('#panelModal');
     this.refreshPanel();
   }
@@ -6614,6 +6636,7 @@ class HUD {
       P.querySelectorAll('[data-craft]').forEach(btn => { const [id, n] = btn.dataset.craft.split(':'); btn.classList.toggle('is-off', n === 'max' ? !this.craftMax(r, id) : !!st.craftCheck(r, id, +n)); });
       if (d.forge) this.refreshForge(r, P);
       if (d.tavern) this.refreshTavern(P);
+      P.querySelectorAll('[data-fgmat]').forEach(e => { const n = st.res[e.dataset.fgmat] ?? 0; setText(e.querySelector('b'), fmt(n)); e.classList.toggle('is-zero', !n); });
       P.querySelectorAll('[data-forgegear]').forEach(btn => { const [id, at] = btn.dataset.forgegear.split(':'); btn.classList.toggle('is-off', !!st.forgeCheck(id, at)); });
       P.querySelectorAll('[data-buy]').forEach(btn => { const n = +btn.dataset.buy.split(':')[1]; btn.classList.toggle('is-off', !!st.buyCheck(r, n)); });
       // fila da oficina: o primeiro com barra de progresso, os outros cancelam (devolvem o material)
@@ -6799,7 +6822,11 @@ class HUD {
     setHidden($('#notesBadge'), !nu); setText($('#notesBadge'), nu > 9 ? '9+' : nu);
     if ($('#quests').classList.contains('show') && this.questKey !== JSON.stringify(st.ensureDaily())) this.fillQuests();
     if ($('#skills').classList.contains('show') && this.skillKey !== st.gems + JSON.stringify(st.skills)) this.fillSkills();
-    if ($('#hero').classList.contains('show') && this.heroKey !== this.heroStateKey()) this.fillHero();
+    if ($('#hero').classList.contains('show')) {
+      if (this.heroKey !== this.heroStateKey()) this.fillHero();
+      const hw = $('#heroBody [data-hwound]');
+      if (hw) { const s = Math.max(0, Math.ceil(st.hero.woundUntil - st.now)); setText(hw, `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); }
+    }
     setText($('#modeTitle'), mode === 'village' ? `Sua Vila · Castelo Nv ${st.castleLevel}` : 'Mundo');
     if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
 
