@@ -328,6 +328,10 @@ export function genWorld() {
     const c = place(a, 1, 3, { rMin: 0, rMax: .8, salt: 200 });
     if (c) crystals.push({ ...c, area: a.id });
   }
+  // lugar do 2º chefe: território do centro (Fortaleza Negra), perto da borda de baixo · sorteado DEPOIS de tudo (não mexe nas torres)
+  const mid = areas.find(a => a.gi === Math.floor(GC / 2) && a.gj === 1);
+  if (mid) mid.bossSpot = place(mid, 2, 7, { ang: Math.PI / 2, jit: .8, rMin: .6, rMax: .9, salt: 400 }) ?? place(mid, 2, 6, { ang: Math.PI / 2, jit: 1.6, rMin: .35, rMax: .95, salt: 450 });
+  if (mid?.bossSpot) { const s = mid.bossSpot; m.rect(s.x - 3, s.y - 2, s.x + 5, s.y + 4, (xx, yy, i) => { m.land[i] = 1; m.reserved[i] = 1; }); }
   // terra garantida (sem decoração) em volta do castelo, das construções, torres, acampamentos e cristais
   for (const h of HOMES) m.rect(h.x - 3, h.y - 4, h.x + 8, h.y + 5, (x, y, i) => { m.land[i] = 1; m.reserved[i] = 1; });
   for (const w of allSites) m.rect(w.x - 2, w.y - 2, w.x + w.fw + 1, w.y + w.fh + 2, (xx, yy, i) => { m.land[i] = 1; m.reserved[i] = 1; });

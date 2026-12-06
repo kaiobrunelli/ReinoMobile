@@ -131,6 +131,9 @@ export class WorldScene {
       const d = a => Math.hypot(a.cx * TILE - this.home.x, a.cy * TILE - this.home.y);
       const a = this.areas.filter(a => a.edge && !a.home && !a.rival && a.level === BOSS.areaLevel).sort((p, q) => d(p) - d(q))[0];
       if (a) this.camps.push({ slot: 'B' + a.id, kind: 'boss', x: 0, y: 0, spot: -1, level: a.level, def: BOSS_CAMP, color: BOSS_CAMP.color, building: null, guards: [], deadUntil: 0, cool: 0, region: a.id });
+      // 2º chefe: centro do mapa, na borda de baixo da Fortaleza Negra (lugar fixo, igual para todos)
+      const mid = this.areas.find(a => a.bossSpot);
+      if (mid) this.camps.push({ slot: 'B' + mid.id, kind: 'boss', x: mid.bossSpot.x, y: mid.bossSpot.y, fixed: true, spot: -1, level: mid.level, def: BOSS_CAMP, color: BOSS_CAMP.color, building: null, guards: [], deadUntil: 0, cool: 0, region: mid.id });
     }
     // mundo compartilhado: o banco manda em quem é dono de cada torre e em quais acampamentos estão caídos
     const sh = state.shared;
@@ -201,6 +204,19 @@ export class WorldScene {
   fogged(wx, wy) { const a = this.areaAt(wx, wy); return !a || this.fog[a.id] > .5; }
   areaOwned(a) { return a.towers.filter(i => this.state.towers['T' + i]).length; }
   areaNeed(a) { return AREA.need(a.towers.length); }
+  /** assento do rival que domina a área (tem torres suficientes nela) ou null */
+  areaRival(a) {
+    if (!a.towers.length) return null;
+    const n = {};
+    for (const i of a.towers) { const s = this.towerSeat['T' + i]; if (s != null) n[s] = (n[s] ?? 0) + 1; }
+    for (const [s, k] of Object.entries(n)) if (k >= this.areaNeed(a)) return +s;
+    return null;
+  }
+  /** cor do reino que domina a área: a sua vila (azul) ou a do rival · null = ninguém */
+  areaOwnerColor(a) {
+    if (this.areaControlled(a)) return COLORS[PLAYER]?.color ?? '#4fb4ff';
+    const s = this.areaRival(a); return s == null ? null : COLORS[this.seatColor(s)]?.color ?? null;
+  }
   areaControlled(a) { return a.towers.length > 0 && this.areaOwned(a) >= this.areaNeed(a); }
   /** renda de um pagamento da área (Veio de Ouro aumenta) */
   areaPay(a) { const k = 1 + this.state.bonus().mineGold; return Object.fromEntries(Object.entries(AREA.pay(a.level, a.kind)).map(([r, v]) => [r, Math.round(v * k)])); }
@@ -228,7 +244,7 @@ export class WorldScene {
     ctx.lineWidth = 2 * k; ctx.strokeStyle = border; ctx.beginPath(); ctx.roundRect(x0 + 2.5 * k, y0 + 2.5 * k, w - 5 * k, h - 5 * k, h / 2 - 2.5 * k); ctx.stroke();
     // rótulo "PODER" na borda de cima
     ctx.font = `800 ${10 * k}px "Fredoka", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const lx = x0 + ic * .3 + (w - ic * .3) / 2, lw = ctx.measureText('PODER').width + 10 * k;
+    const lx = x, lw = ctx.measureText('PODER').width + 10 * k;
     ctx.fillStyle = '#1e0f06'; ctx.beginPath(); ctx.roundRect(lx - lw / 2, y0 - 7 * k, lw, 13 * k, 6 * k); ctx.fill();
     ctx.fillStyle = '#ffd24a'; ctx.fillText('PODER', lx, y0 - .5 * k);
     // punho saindo pela esquerda
@@ -270,6 +286,7 @@ export class WorldScene {
   /* ---------- acampamentos, covis e torres inimigas ---------- */
   /** acampamento/covil: escolhe um lugar livre da área, ao acaso (por isso eles "andam" pelo território) */
   pickSpot(c) {
+    if (c.fixed) return true;   // chefe do centro: sempre no mesmo lugar
     const a = this.areas[c.region], used = new Set(this.camps.filter(o => o !== c && o.building && o.spot >= 0).map(o => o.spot));
     const opts = a.spots.filter(s => !used.has(s));
     if (!opts.length) return false;
@@ -808,9 +825,40 @@ export class WorldScene {
   }
   /** alguma tropa está andando (indo para a batalha ou voltando)? — som da marcha */
   /** suas tropas (indo atacar o chefe) já estão no território dele, e ele ainda está de pé */
-  get bossBattle() {
-    return this.marches.some(m => m.phase === 'go' && m.camp?.kind === 'boss' && m.camp.building
-      && m.units.some(u => u.alive && this.areaAt(u.x, u.y)?.id === m.camp.region));
+  get bossBattle() { return !!this.bossFight; }
+  /** o chefe que está lutando com as suas tropas agora (elas já pisaram no território dele) */
+  get bossFight() {
+    return this.marches.find(m => m.phase === 'go' && m.camp?.kind === 'boss' && m.camp.building
+      && m.units.some(u => u.alive && this.areaAt(u.x, u.y)?.id === m.camp.region))?.camp ?? null;
+  }
+  /** barra do chefe fixa na tela durante a luta (em cima do chefe ela cobria as tropas) */
+  drawScreen(ctx, cam) {
+    const c = this.bossFight, u = c?.guards.find(g => g.alive);
+    if (!u || this.isStrategic(cam)) return;
+    const w = Math.min(460, cam.vw - 40), x = cam.vw / 2, y = cam.vh - (cam.vw < 900 ? 200 : 214), h = 22, k = Math.max(0, u.hp / u.maxHp);
+    ctx.save();
+    // placa
+    const bg = ctx.createLinearGradient(0, y - 34, 0, y + h + 10);
+    bg.addColorStop(0, 'rgba(70,14,22,.95)'); bg.addColorStop(1, 'rgba(30,6,10,.95)');
+    ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x - w / 2 - 14, y - 36, w + 28, h + 48, 14); ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = 2.5; ctx.strokeStyle = '#ffd24a'; ctx.stroke();
+    // nome
+    ctx.font = '800 18px "Fredoka", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 4; ctx.strokeStyle = '#1a0a0c'; ctx.strokeText(`👑 ${c.def.name}`, x, y - 17);
+    ctx.fillStyle = '#ffe9b8'; ctx.fillText(`👑 ${c.def.name}`, x, y - 17);
+    // barra
+    ctx.fillStyle = '#1a0a0c'; ctx.beginPath(); ctx.roundRect(x - w / 2 - 3, y - 3, w + 6, h + 6, 8); ctx.fill();
+    ctx.fillStyle = '#4a1218'; ctx.beginPath(); ctx.roundRect(x - w / 2, y, w, h, 6); ctx.fill();
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    if (k > .5) { g.addColorStop(0, '#ff6a6a'); g.addColorStop(1, '#b81e2c'); } else if (k > .25) { g.addColorStop(0, '#ffb060'); g.addColorStop(1, '#c8561a'); } else { g.addColorStop(0, '#fff07a'); g.addColorStop(1, '#d49a1a'); }
+    if (k > 0) { ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(x - w / 2, y, Math.max(6, w * k), h, 6); ctx.fill(); }
+    const txt = `${Math.ceil(u.hp).toLocaleString('pt-BR')} / ${u.maxHp.toLocaleString('pt-BR')}`;
+    ctx.font = '800 15px "Fredoka", system-ui, sans-serif';
+    ctx.lineWidth = 3; ctx.strokeStyle = '#1a0a0c'; ctx.strokeText(txt, x, y + h / 2 + 1);
+    ctx.fillStyle = '#fff'; ctx.fillText(txt, x, y + h / 2 + 1);
+    ctx.restore(); ctx.textBaseline = 'alphabetic';
   }
   get marching() { return this.marches.some(m => m.units.some(u => u.alive && u.moving)); }
   marchCenter(m) {
@@ -1321,7 +1369,25 @@ export class WorldScene {
     }
     return paths;
   }
+  /** chão dos territórios dominados com a cor do reino do dono (refeito só quando muda) */
+  ownerLayer() {
+    const key = this.areas.map(a => this.areaOwnerColor(a) ?? '').join('|');
+    if (this._olKey === key) return this._ol;
+    this._olKey = key;
+    const S = 4, { W, H, area } = this.map, c = this._ol ??= document.createElement('canvas');
+    c.width = W * S; c.height = H * S;
+    const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+    const col = this.areas.map(a => this.areaOwnerColor(a));
+    if (col.some(Boolean)) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, cc = col[area[i]]; if (!cc || !this.map.land[i]) continue;
+      g.fillStyle = cc; g.fillRect(x * S, y * S, S, S);
+    }
+    return c;
+  }
   drawUnder(ctx, t, dt, cam) {
+    if (cam) {   // território dominado: véu suave na cor do reino do dono
+      ctx.save(); ctx.globalAlpha = .16; ctx.imageSmoothingEnabled = true; ctx.drawImage(this.ownerLayer(), 0, 0, this.width, this.height); ctx.restore();
+    }
     if (cam) this.drawAreaBorders(ctx, cam);
     // RTS: anel verde nas tropas selecionadas e o marcador da última ordem
     if (this.sel.size) {
@@ -1395,7 +1461,10 @@ export class WorldScene {
         if (g) pill(ctx, `🛡 ${g}`, p.x + 90, top - 16, { size: 15, border: '#9fd0ff', bg: 'rgba(29,79,143,.9)' });
       } else if (c.kind === 'boss') {
         const u = c.guards.find(g => g.alive);
-        if (c.building && u) {
+        if (c.building && u && this.bossFight === c) {
+          // lutando: a barra está fixa na tela · aqui só uma coroa pequena bem acima, sem cobrir ninguém
+          ctx.font = '26px system-ui, "Segoe UI Emoji", sans-serif'; ctx.textAlign = 'center'; ctx.fillText('👑', u.x, u.y - 232 + Math.sin(this.state.now * 3) * 3);
+        } else if (c.building && u) {
           const top = u.y - 205;
           pill(ctx, `👑 CHEFE · ${c.def.name}`, u.x, top - 26, { size: 17, border: '#ff4a5a', bg: 'rgba(60,10,16,.92)' });
           this.bossBar(ctx, u.x, top, u.hp, u.maxHp);
@@ -1432,6 +1501,7 @@ export class WorldScene {
     this.drawAreaLabels(ctx, cam);
     this.drawAreaFlags(ctx, cam, t);
     this.drawFogLabels(ctx, cam);
+    this.drawBossMarks(ctx, cam, t);
   }
   /** nuvens sobre as áreas ainda não reveladas: máscara suave (1 pixel por tile) + nuvens do pacote numa grade fixa */
   drawFog(ctx, t, cam) {
@@ -1471,8 +1541,35 @@ export class WorldScene {
   }
   /* ---------- bandeira de cada território ---------- */
   /** onde fica a bandeira e o tamanho dela na tela (cresce quando a câmera se afasta, para continuar legível) */
+  /** onde fica o brasão do território (em tiles): o ponto mais perto do centro que não encosta em torre,
+      lugar de acampamento/covil, chefe, Santuário/Masmorra, cristal ou castelo · calculado uma vez por área */
+  flagAnchor(a) {
+    if (a.flagAt) return a.flagAt;
+    const Wd = this.map.world, obs = [];   // [x, y] em tiles, no pé de cada coisa
+    for (const t of Wd.towers) obs.push([t.x + 1, t.y + 1, 1]);
+    for (const s of Wd.campSpots) obs.push([s.x + 2, s.y + 1, 1.6]);
+    for (const b of this.areas) if (b.bossSpot) obs.push([b.bossSpot.x + 1, b.bossSpot.y + 1, 1.2]);
+    for (const c of this.camps) if (c.kind === 'boss') obs.push([c.x + 1, c.y + 1, 1.2]);
+    for (const s of this.sites ?? []) obs.push([s.b.x / TILE, s.b.y / TILE, 1.4]);
+    for (const c of this.crystals ?? []) obs.push([c.x / TILE, c.y / TILE, .6]);
+    obs.push([this.home.x / TILE, this.home.y / TILE, 2.2]);
+    for (const r of this.rivals ?? []) obs.push([r.b.x / TILE, r.b.y / TILE, 2.2]);
+    // o brasão ocupa ~2 tiles de largura e sobe ~2 tiles; uma torre sobe ~3 tiles acima do pé
+    const hit = (x, y) => obs.some(([ox, oy, s]) => { const dx = (x - ox) / (2.6 * s), dy = (y - oy) / (y < oy ? 3.6 * s : 2.6 * s); return dx * dx + dy * dy < 1; });
+    const inA = (x, y) => { const tx = Math.round(x), ty = Math.round(y); return this.map.in(tx, ty) && this.map.area[this.map.idx(tx, ty)] === a.id && this.map.isLand(tx, ty); };
+    const x0 = a.cx, y0 = a.cy - 1;
+    let best = [x0, y0];
+    search: for (let r = 0; r <= a.r * .85; r += .75) {
+      const n = Math.max(1, Math.round(r * 5));
+      for (let i = 0; i < n; i++) {
+        const an = i / n * Math.PI * 2 + r, x = x0 + Math.cos(an) * r * 1.25, y = y0 + Math.sin(an) * r * .8;
+        if (inA(x, y) && inA(x - 1, y) && inA(x + 1, y) && !hit(x, y)) { best = [x, y]; break search; }
+      }
+    }
+    return (a.flagAt = { x: best[0], y: best[1] });
+  }
   flagBox(a, cam) {
-    const k = Math.min(10, Math.max(1, 1 / cam.zoom)), x = a.cx * TILE, y = a.cy * TILE - 60 * k;
+    const fa = this.flagAnchor(a), k = Math.min(10, Math.max(1, 1 / cam.zoom)), x = fa.x * TILE, y = (fa.y + 1) * TILE - 60 * k;
     return { x, y, k, x0: x - 34 * k, x1: x + 34 * k, y0: y - 74 * k, y1: y + 22 * k };
   }
   pickAreaFlag(wx, wy, cam) {
@@ -1507,7 +1604,7 @@ export class WorldScene {
         ctx.drawImage(fog ? tinted(img, 'grayscale(1) brightness(.9)') : img, f.x - S / 2, cy - S / 2, S, S);
         ctx.shadowBlur = 0; ctx.globalAlpha = 1;
       }
-      if (!fog) {
+      if (!fog && cam.zoom > .6) {
         ctx.font = `800 ${Math.round(11 * k)}px "Fredoka", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
         ctx.lineWidth = 3 * k; ctx.strokeStyle = '#2b1d13'; const txt = a.rival ? '🛡 terra natal' : `🏰 ${own}/${a.towers.length}`;
         ctx.strokeText(txt, f.x, f.y + 8 * k);
@@ -1522,12 +1619,10 @@ export class WorldScene {
     const v = cam.view, z = 1 / Math.max(.3, cam.zoom);
     for (const a of this.areas) {
       if (this.fog[a.id] > .3) continue;
-      const x = a.cx * TILE, y = a.cy * TILE;
+      const f = this.flagBox(a, cam), x = f.x, y = f.y + 34 * f.k;   // logo abaixo do brasão
       if (x < v.x0 - 300 || x > v.x1 + 300 || y < v.y0 - 200 || y > v.y1 + 200) continue;
       const own = this.areaOwned(a), ctl = this.areaControlled(a);
-      ctx.save(); ctx.globalAlpha = .9;
-      pill(ctx, a.rival ? `🛡 ${a.name} · terra natal` : `${ctl ? '🏳 ' : ''}${a.name} · Nv ${a.level} · 🏰 ${own}/${a.towers.length}`, x, y, { size: Math.round(16 * z), pad: 6 * z, bg: ctl ? 'rgba(29,79,143,.85)' : 'rgba(43,29,19,.72)', border: ctl ? '#8fd0ff' : null });
-      ctx.restore();
+      ctx.save(); ctx.globalAlpha = .95; this.areaTag(ctx, x, y, a, z * .9); ctx.restore();
     }
   }
   hpBar(ctx, x, y, w, k) {
@@ -1540,15 +1635,20 @@ export class WorldScene {
   isStrategic(cam) { return cam.zoom < STRAT_ZOOM; }
   /** camada com a cor de cada área (sua, disputada, livre, coberta) e as fronteiras; refeita só quando algo muda */
   areaLayer() {
-    const key = this.areas.map(a => this.areaOwned(a) + (this.fog[a.id] > .5 ? 'f' : '')).join('|');
+    const key = this.areas.map(a => this.areaOwned(a) + (this.fog[a.id] > .5 ? 'f' : '') + ':' + (this.areaRival(a) ?? '')).join('|');
     if (this._alKey === key) return this._al;
     this._alKey = key;
     const S = 4, { W, H, area } = this.map, c = this._al ??= document.createElement('canvas');
     c.width = W * S; c.height = H * S;
     const g = c.getContext('2d');
     g.clearRect(0, 0, c.width, c.height);
-    const col = this.areas.map(a => this.fog[a.id] > .5 ? 'rgba(205,214,224,.82)' : this.areaControlled(a) ? 'rgba(79,180,255,.45)'
-      : this.areaOwned(a) ? 'rgba(79,180,255,.2)' : 'rgba(255,236,190,.14)');
+    const rgba = (hex, al) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${al})`; };
+    const col = this.areas.map(a => {
+      if (this.fog[a.id] > .5) return 'rgba(205,214,224,.82)';
+      const oc = this.areaOwnerColor(a);
+      if (oc) return rgba(oc, .5);                                   // dominado: cor do reino do dono
+      return this.areaOwned(a) ? 'rgba(79,180,255,.2)' : 'rgba(255,236,190,.14)';
+    });
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x; if (!this.map.land[i]) continue;
       g.fillStyle = col[area[i]]; g.fillRect(x * S, y * S, S, S);
@@ -1588,6 +1688,7 @@ export class WorldScene {
     }
     for (const s of this.sites) if (this.fog[s.region] <= .5) dot(s.b.x, s.b.y - 40, 7, s.id === 'sanctuary' ? '#c9a0ff' : '#ff7aa0');
     this.drawAreaFlags(ctx, cam, t);
+    this.drawBossMarks(ctx, cam, t);
     pill(ctx, '🏰 Sua Vila', this.home.x, this.home.y - 80 * z, { size: Math.round(15 * z), pad: 6 * z, bg: 'rgba(29,79,143,.95)', border: '#8fd0ff' });
     this.powerTag(ctx, this.home.x, this.home.y - 118 * z, this.myPower, '#8fd0ff', z * .8);
     for (const r of this.rivals) {
@@ -1595,9 +1696,8 @@ export class WorldScene {
       if (r.b.who?.power != null) this.powerTag(ctx, r.b.x, r.b.y - 118 * z, r.b.who.power, COLORS[r.color].color, z * .8);
     }
     for (const a of this.areas) {
-      const x = a.cx * TILE, y = a.cy * TILE, fog = this.fog[a.id] > .5, own = this.areaOwned(a), ctl = this.areaControlled(a);
-      pill(ctx, fog ? `☁ ${a.name}` : `${ctl ? '🏳 ' : ''}${a.name}`, x, y - 14 * z, { size: Math.round(15 * z), pad: 6 * z, bg: ctl ? 'rgba(29,79,143,.92)' : 'rgba(43,29,19,.85)', border: ctl ? '#8fd0ff' : null });
-      if (!fog) pill(ctx, a.rival ? '🛡 Terra natal' : `Nv ${a.level} · 🏰 ${own}/${a.towers.length}`, x, y + 12 * z, { size: Math.round(12 * z), pad: 5 * z, bg: 'rgba(43,29,19,.7)' });
+      const f = this.flagBox(a, cam), x = f.x, y = f.y + 34 * f.k, fog = this.fog[a.id] > .5, own = this.areaOwned(a), ctl = this.areaControlled(a);
+      this.areaTag(ctx, x, y, a, z);
     }
   }
   /** minimapa: base do terreno + territórios, torres, castelo e tropas */
@@ -1609,12 +1709,79 @@ export class WorldScene {
       if (c.kind === 'tower') { g.fillStyle = this.isOwnedTower(c) ? '#4fb4ff' : this.towerSeat[c.slot] != null ? COLORS[this.seatColor(this.towerSeat[c.slot])].color : c.building ? '#e2533f' : '#6b5a4a'; g.fillRect(c.x * s, c.y * s, 2 * s, s * 1.5); }
       else if (c.building) { g.fillStyle = campTint(c); g.fillRect(c.x * s, c.y * s, c.def.fw * s, c.def.fh * s); }
     }
+    for (const c of this.camps) if (c.kind === 'boss') {   // chefes: losango vermelho com borda dourada (aparece mesmo sob as nuvens)
+      const x = (c.x + c.def.fw / 2) * s, y = (c.y + .5) * s, r = 4.5 * s;
+      g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath();
+      g.fillStyle = c.building ? '#e0283c' : '#6b5a4a'; g.fill(); g.lineWidth = s * .9; g.strokeStyle = '#ffd24a'; g.stroke();
+    }
     g.fillStyle = '#1d4f8f'; g.fillRect(HOME.x * s, HOME.y * s, 5 * s, 2 * s);
     for (const r of this.rivals) { g.fillStyle = r.b.who ? COLORS[r.color].color : '#8a7a6a'; g.fillRect(r.h.x * s, r.h.y * s, 5 * s, 2 * s); }
     g.fillStyle = '#9fe0ff';
     for (const u of this.units) if (u.side === 'player') g.fillRect(u.x / TILE * s - 1.5, u.y / TILE * s - 1.5, 3, 3);
     g.fillStyle = '#ff4a3a';
     for (const r of this.raids) for (const u of r.units) if (u.alive) g.fillRect(u.x / TILE * s - 2, u.y / TILE * s - 2, 4, 4);
+  }
+  /** placa do território (vista afastada): nome grande + aba "NV n" em cima + torres embaixo, brasão à esquerda */
+  areaTag(ctx, x, y, a, k = 1) {
+    const fog = this.fog[a.id] > .5, own = fog ? 0 : this.areaOwned(a), ctl = !fog && this.areaControlled(a);
+    const border = fog ? '#9aa6b2' : ctl ? '#8fd0ff' : a.rival ? '#ff8a7a' : '#e0b04a';
+    const name = (fog ? '☁ ' : ctl ? '🏳 ' : '') + a.name, sub = fog ? 'inexplorado' : a.rival ? '🛡 terra natal' : `🏰 ${own}/${a.towers.length} torres`;
+    const fs = 19 * k, fs2 = 14 * k, ic = 44 * k, h = 50 * k;
+    ctx.save();
+    ctx.font = `800 ${fs}px "Fredoka", system-ui, sans-serif`; const tw = ctx.measureText(name).width;
+    ctx.font = `700 ${fs2}px "Fredoka", system-ui, sans-serif`; const tw2 = ctx.measureText(sub).width;
+    const w = Math.max(tw, tw2) + 30 * k, x0 = x - w / 2, y0 = y - h / 2;
+    const bg = ctx.createLinearGradient(0, y0, 0, y0 + h);
+    if (ctl) { bg.addColorStop(0, '#2a5a9a'); bg.addColorStop(1, '#10284a'); } else if (fog) { bg.addColorStop(0, '#5a5a62'); bg.addColorStop(1, '#2a2a30'); } else { bg.addColorStop(0, '#6a3c18'); bg.addColorStop(1, '#2a1408'); }
+    ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 6 * k; ctx.shadowOffsetY = 3 * k;
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 12 * k); ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = 3 * k; ctx.strokeStyle = '#1e0f06'; ctx.stroke();
+    ctx.lineWidth = 2 * k; ctx.strokeStyle = border; ctx.beginPath(); ctx.roundRect(x0 + 2.5 * k, y0 + 2.5 * k, w - 5 * k, h - 5 * k, 10 * k); ctx.stroke();
+    // aba "NV n" na borda de cima
+    const tab = `NV ${a.level}`; ctx.font = `800 ${11 * k}px "Fredoka", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const lx = x0 + ic * .3 + (w - ic * .3) / 2, lw = ctx.measureText(tab).width + 12 * k;
+    ctx.fillStyle = '#1e0f06'; ctx.beginPath(); ctx.roundRect(lx - lw / 2, y0 - 8 * k, lw, 14 * k, 7 * k); ctx.fill();
+    ctx.fillStyle = border; ctx.fillText(tab, lx, y0 - 1 * k);
+    // nome (dourado, com contorno) e linha de baixo
+    const tx = x;
+    ctx.font = `800 ${fs}px "Fredoka", system-ui, sans-serif`; ctx.lineJoin = 'round';
+    const ty = y - 7 * k, tg = ctx.createLinearGradient(0, ty - fs / 2, 0, ty + fs / 2);
+    if (fog) { tg.addColorStop(0, '#f4f6f8'); tg.addColorStop(1, '#b8c2cc'); } else { tg.addColorStop(0, '#fffbe0'); tg.addColorStop(.55, '#ffd24a'); tg.addColorStop(1, '#e8a23a'); }
+    ctx.lineWidth = 4 * k; ctx.strokeStyle = '#2b1206'; ctx.strokeText(name, tx, ty); ctx.fillStyle = tg; ctx.fillText(name, tx, ty);
+    ctx.font = `700 ${fs2}px "Fredoka", system-ui, sans-serif`;
+    ctx.lineWidth = 3 * k; ctx.strokeText(sub, tx, y + 12 * k); ctx.fillStyle = ctl ? '#bfe4ff' : '#f3e2c0'; ctx.fillText(sub, tx, y + 12 * k);
+    ctx.restore(); ctx.textBaseline = 'alphabetic';
+  }
+  /** marcador dos chefes com a câmera afastada: anel pulsando + coroa + nome (aparece até sob as nuvens) */
+  drawBossMarks(ctx, cam, t) {
+    if (cam.zoom > .75) return;
+    const z = 1 / Math.max(.12, cam.zoom), now = this.state.now;
+    for (const c of this.camps) {
+      if (c.kind !== 'boss') continue;
+      const p = this.campCenter(c), x = p.x, y = p.y - 40, alive = !!c.building, pulse = (t * 1.4) % 1;
+      ctx.save();
+      // ondas saindo do chefe
+      if (alive) for (const k of [pulse, (pulse + .5) % 1]) {
+        ctx.globalAlpha = (1 - k) * .8; ctx.lineWidth = 4 * z; ctx.strokeStyle = '#ff4a5a';
+        ctx.beginPath(); ctx.arc(x, y, (22 + k * 40) * z, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      // medalhão
+      const r = 22 * z, g = ctx.createRadialGradient(x, y - r * .3, r * .2, x, y, r);
+      g.addColorStop(0, alive ? '#ff7a6a' : '#8a7a6a'); g.addColorStop(1, alive ? '#7a1020' : '#3a3028');
+      ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 8 * z; ctx.shadowOffsetY = 3 * z;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.lineWidth = 4 * z; ctx.strokeStyle = '#ffd24a'; ctx.stroke();
+      ctx.lineWidth = 2 * z; ctx.strokeStyle = '#2b1206'; ctx.beginPath(); ctx.arc(x, y, r + 3 * z, 0, Math.PI * 2); ctx.stroke();
+      ctx.font = `${Math.round(24 * z)}px system-ui, "Segoe UI Emoji", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(alive ? '👑' : '💀', x, y + 1 * z);
+      ctx.restore();
+      ctx.textBaseline = 'alphabetic';
+      pill(ctx, alive ? `CHEFE · ${c.def.name}` : `Chefe volta em ${mmss(Math.max(0, c.deadUntil - now))}`, x, y + 44 * z,
+        { size: Math.round(14 * z), pad: 6 * z, bg: alive ? 'rgba(122,16,32,.95)' : 'rgba(43,29,19,.85)', border: alive ? '#ffd24a' : null });
+    }
   }
   /** área coberta de nuvens debaixo do mouse (para o popup) */
   fogInfo(wx, wy) { const a = this.areaAt(wx, wy); return a && this.fog[a.id] > .5 ? { area: a } : null; }

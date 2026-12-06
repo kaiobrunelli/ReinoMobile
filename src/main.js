@@ -220,8 +220,7 @@ canvas.addEventListener('pointermove', e => {
     if (game.mode === 'world' && game.world.isStrategic(game.cam)) {
       const a = game.world.areaAt(w.x, w.y);
       canvas.style.cursor = a ? 'var(--cur-pick)' : 'var(--cur-default)';
-      if (a && e.pointerType === 'mouse') game.hud.showAreaTip(a, e.clientX, e.clientY);
-      else if (/^(area|camp|crys|site):/.test(game.hud.tipId ?? '')) game.hud.hideSkillTip();
+      if (/^(area|camp|crys|site):/.test(game.hud.tipId ?? '')) game.hud.hideSkillTip();   // status do território: só no brasão
       return;
     }
     canvas.style.cursor = hoverPick(w) ? 'var(--cur-pick)' : 'var(--cur-default)';
@@ -229,7 +228,7 @@ canvas.addEventListener('pointermove', e => {
     // (o popup fica preso no acampamento, não segue o mouse) · nas nuvens: o que falta para liberar a região
     const inWorld = game.mode === 'world' && e.pointerType === 'mouse';
     const cr = inWorld ? game.world.pickCrystal(w.x, w.y) : null, site = inWorld && !cr ? game.world.pickSite(w.x, w.y) : null;
-    const hc = inWorld && !cr && !site ? game.world.pickCamp(w.x, w.y) : null, fog = inWorld && !hc && !cr && !site ? game.world.fogInfo(w.x, w.y) : null;
+    const hc = inWorld && !cr && !site ? game.world.pickCamp(w.x, w.y) : null, fog = null;   // nuvens: o status do território aparece só passando o mouse no brasão
     if (cr) game.hud.showCrystalTip(cr);
     else if (site) game.hud.showSiteTip(site);
     else if (hc) game.hud.showCampTip(hc);
