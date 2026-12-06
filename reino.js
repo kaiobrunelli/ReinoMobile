@@ -5543,7 +5543,7 @@ class WorldScene {
     if (a.homeSlot == null) return null;
     if (a.home) return { color: PLAYER, name: 'SUA VILA', user: 'Você', power: this.myPower, me: true };
     const r = this.rivals.find(r => r.slot === a.homeSlot);
-    return r?.b.who ? { color: r.color, name: `${r.b.who.crest ?? '👤'} ${r.b.who.username}`, user: r.b.who.username, power: r.b.who.power, me: false } : null;
+    return r?.b.who ? { color: r.color, name: `${r.b.who.crest ?? '👤'} ${r.b.who.username}`, user: r.b.who.username, power: r.b.who.power > 0 ? r.b.who.power : null, me: false } : null;   // poder 0 = ainda não publicou (não abriu a versão nova) → não mostra
   }
   /** placa do território (vista afastada): nome grande + aba "NV n" em cima + torres embaixo, brasão à esquerda */
   areaTag(ctx, x, y, a, k = 1) {
