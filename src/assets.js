@@ -66,6 +66,7 @@ export async function loadAll(onProgress) {
   // ---- unidades e prédios em todas as cores ----
   for (const [id, c] of Object.entries(COLORS)) {
     A.units[id] = {};
+    if (c.recolor) { A.buildings[id] = {}; continue; }   // cor derivada: montada no fim, a partir da azul
     for (const [type, def] of Object.entries(UNIT_SHEETS)) {
       if (def.proc || (def.only && !def.only.includes(id))) continue;
       A.units[id][type] = {};
@@ -83,6 +84,7 @@ export async function loadAll(onProgress) {
   for (const [type, def] of Object.entries(UNIT_SHEETS)) if (def.proc)
     add(loadImage(encodeURI(def.proc)), img => { const s = procSheets(img, def); for (const id of Object.keys(COLORS)) A.units[id][type] = s; });
   add(loadImage('assets/ui/res/crystal.png'), img => { A.fx.crystal = img; });
+  add(loadImage('assets/ui/icons/power.png'), img => { A.fx.power = img; });   // punho com raios: placa de poder dos reinos
   add(loadImage('assets/buildings/masmorra.png'), img => { A.fx.dungeon = img; });
   for (let i = 1; i <= 5; i++) add(loadImage(`assets/units/monsters/den${i}.png`), img => { A.monsters['den' + i] = img; });
 
@@ -92,6 +94,9 @@ export async function loadAll(onProgress) {
   // arte por nível (castelo1..4): A.art.castle1 …
   for (const [type, d] of Object.entries(BUILDINGS)) (d.files ?? []).forEach((f, i) =>
     jobs.push(loadImage(encodeURI(f)).then(img => { A.art[type + (i + 1)] = img; }, () => {})));
+
+  for (const [type, d] of Object.entries(BUILDINGS)) if (d.obra)
+    jobs.push(loadImage(encodeURI(d.obra)).then(img => { A.art[type + 'Obra'] = img; }, () => {}));   // castelo em obra (andaime)
 
   // ---- brasões dos territórios ----
   for (const b of new Set([...Object.values(AREA_BADGE), 'abyss'])) add(loadImage(`assets/ui/badges/${b}.png`), img => { A.badges[b] = img; });
@@ -142,4 +147,37 @@ export async function loadAll(onProgress) {
   let done = 0;
   jobs.forEach(j => j.then(() => onProgress?.(++done / jobs.length)));
   await Promise.all(jobs);
+  for (const [id, c] of Object.entries(COLORS)) if (c.recolor) deriveColor(id, c.recolor);
+}
+
+/** cor nova a partir da arte azul: só os pixels azuis (matiz entre from[0] e from[1], com saturação) mudam de matiz;
+   pele, madeira, metal e contorno continuam iguais */
+function recolorImg(img, { from: [h0, h1], to }) {
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), p = d.data, mid = (h0 + h1) / 2;
+  for (let i = 0; i < p.length; i += 4) {
+    if (!p[i + 3]) continue;
+    const r = p[i] / 255, gg = p[i + 1] / 255, b = p[i + 2] / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), dl = mx - mn;
+    if (dl < .08) continue;   // cinza/preto/branco: fica
+    let h = mx === r ? ((gg - b) / dl) % 6 : mx === gg ? (b - r) / dl + 2 : (r - gg) / dl + 4; h *= 60; if (h < 0) h += 360;
+    if (h < h0 || h > h1) continue;
+    const l = (mx + mn) / 2, s = dl / (1 - Math.abs(2 * l - 1));
+    const nh = ((to + (h - mid) * .6) % 360 + 360) % 360;   // mantém um pouco da variação de tom
+    const C2 = (1 - Math.abs(2 * l - 1)) * s, X = C2 * (1 - Math.abs((nh / 60) % 2 - 1)), m0 = l - C2 / 2;
+    const [rr, g2, bb] = nh < 60 ? [C2, X, 0] : nh < 120 ? [X, C2, 0] : nh < 180 ? [0, C2, X] : nh < 240 ? [0, X, C2] : nh < 300 ? [X, 0, C2] : [C2, 0, X];
+    p[i] = (rr + m0) * 255; p[i + 1] = (g2 + m0) * 255; p[i + 2] = (bb + m0) * 255;
+  }
+  g.putImageData(d, 0, 0);
+  return c;
+}
+function deriveColor(id, rc) {
+  const B = A.units.blue;
+  for (const [type, anims] of Object.entries(B)) {
+    if (A.units[id][type] || UNIT_SHEETS[type]?.only) continue;   // monstros já são de todas as cores; arte só azul cai no azul
+    A.units[id][type] = Object.fromEntries(Object.entries(anims).map(([k, s]) => [k, { ...s, img: recolorImg(s.img, rc) }]));
+  }
+  for (const [f, img] of Object.entries(A.buildings.blue)) A.buildings[id][f] = recolorImg(img, rc);
+  if (A.fx.arrow_blue) A.fx['arrow_' + id] = recolorImg(A.fx.arrow_blue, rc);
+  if (A.fx.heal_blue) A.fx['heal_' + id] = { ...A.fx.heal_blue, img: recolorImg(A.fx.heal_blue.img, rc) };
 }

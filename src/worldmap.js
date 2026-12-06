@@ -1,8 +1,10 @@
 // Cena do MUNDO: mapa externo com o castelo do jogador e acampamentos inimigos.
 // As tropas marcham pelo mapa (A*) e o combate é automático. Saque entregue ao voltar.
-import { TILE, areaFlag, badgeOf, AREA_CRYSTAL, campDef, campName, campTint, CAMP_RESPAWN, AREA, TOWER, CRYSTAL, HERO, HERO_SKILLS, HEROES, DUNGEON, ARROW_TOWER, COLORS, UNITS, UNIT_SHEETS, MILITARY, PLAYER, RES_COLOR, GEM_DROP, afterDefense, RAID, BOSS, BOSS_CAMP } from './config.js';
+import { CAMP_LEVEL_MULT, LEVEL_MULT, TILE, areaFlag, badgeOf, AREA_CRYSTAL, campDef, campName, campTint, CAMP_RESPAWN, AREA, TOWER, CRYSTAL, HERO, HERO_SKILLS, HEROES, DUNGEON, ARROW_TOWER, COLORS, UNITS, UNIT_SHEETS, MILITARY, PLAYER, RES_COLOR, GEM_DROP, afterDefense, RAID, BOSS, BOSS_CAMP } from './config.js';
 import { A } from './assets.js';
 import { genWorld, HOME, HOMES, WORLD_SITES, setHomeSlot, hash } from './tilemap.js';
+/** 12.345 → "12,3 mil" · 1.250.000 → "1,25 mi" */
+const fmtPower = n => n >= 1e6 ? `${(n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} mi` : n >= 1e4 ? `${(n / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : Math.round(n).toLocaleString('pt-BR');
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 import { Pathfinder } from './pathfinding.js';
 import { Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Unit, tinted, Effect, FloatText, Arrow, dist, teamRing } from './entities.js';
@@ -15,8 +17,8 @@ const MARCH_BOOST = { max: .5, near: 500, far: 1800, rate: .2 };
 const RANGE_LEASH = 520;   // guardas não perseguem além disso do posto
 const STRAT_ZOOM = .3;     // abaixo deste zoom o mundo vira o mapa político dos territórios
 
-/** cor do castelo de cada canto quando é de OUTRO jogador (o seu é sempre azul) */
-const RIVAL_COLORS = ['red', 'yellow', 'purple', 'black'];
+/** cores dos OUTROS jogadores (o seu é sempre azul), na ordem dos assentos sem o seu · verde = azul recolorido (assets.js) */
+const RIVAL_PALETTE = ['red', 'yellow', 'purple', 'black', 'green'];
 /** castelo de outro jogador: meio apagado enquanto o canto está vago */
 class RivalCastle extends Building { draw(ctx) { this.drawImg(ctx, this.img, this.who ? 1 : .55); } }
 
@@ -71,7 +73,7 @@ export class WorldScene {
   constructor(state, hooks) {
     this.state = state; this.hooks = hooks;
     this.slot = state.slot ?? 0;
-    setHomeSlot(this.slot);   // canto deste jogador (o terreno é o mesmo para os 4)
+    setHomeSlot(this.slot);   // reino deste jogador (o terreno é o mesmo para os 6)
     this.map = genWorld();
     this.width = this.map.W * TILE; this.height = this.map.H * TILE;
     this.pf = new Pathfinder(this.map);
@@ -92,10 +94,10 @@ export class WorldScene {
       m.rect(x, y, x + 1, y, (xx, yy, i) => { m.block[i] = 1; });
     }
     m.rect(HOME.x, HOME.y, HOME.x + 4, HOME.y + 1, (x, y, i) => { m.block[i] = 1; });
-    // castelos dos outros 3 cantos (vagos até um jogador entrar)
+    // castelos dos outros 5 reinos (vagos até um jogador entrar)
     this.rivals = HOMES.map((h, k) => ({ slot: k, h })).filter(r => r.slot !== this.slot);
-    for (const r of this.rivals) {
-      r.color = RIVAL_COLORS[r.slot];
+    for (const [i, r] of this.rivals.entries()) {
+      r.color = RIVAL_PALETTE[i % RIVAL_PALETTE.length];
       r.b = this.add(new RivalCastle({ x: r.h.x, y: r.h.y, fw: 5, fh: 2, baseY: 246, team: r.color, img: A.buildings[r.color].Castle }));
       r.b.who = null;
       m.rect(r.h.x, r.h.y, r.h.x + 4, r.h.y + 1, (x, y, i) => { m.block[i] = 1; });
@@ -120,7 +122,7 @@ export class WorldScene {
       m.rect(t.x, t.y, t.x + def.fw - 1, t.y + def.fh - 1, (xx, yy, k) => { m.block[k] = 1; });
       this.camps.push({ slot: 'T' + i, kind: 'tower', x: t.x, y: t.y, spot: -1, level: a.level, def, color: def.color, building: null, guards: [], deadUntil: 0, cool: 0, region: a.id });
     });
-    for (const a of this.areas) for (const kind of a.rival ? [] : ['camp', 'monster']) {
+    for (const a of this.areas) for (const kind of a.rival ? [] : [a.neutral]) {   // 1 por território: acampamento ou covil
       const def = campDef(a.level, kind);
       this.camps.push({ slot: (kind === 'camp' ? 'C' : 'D') + a.id, kind, x: 0, y: 0, spot: -1, level: a.level, def, color: def.color, building: null, guards: [], deadUntil: 0, cool: 0, region: a.id });
     }
@@ -206,9 +208,40 @@ export class WorldScene {
   areaKnown(a) { return a.home || this.areaOwned(a) > 0; }
   areaVisible(a) { return a.edge || this.areaKnown(a) || a.near.some(i => this.areaOwned(this.areas[i]) > 0); }   // a faixa da borda é aberta para todos; névoa só no miolo
   /** jogadores do mesmo mapa: [{ slot, username, crest, kingdom }] (os cantos sem ninguém ficam vagos) */
+  /** cor de um assento (castelo, torres e tropas daquele jogador) */
+  seatColor(seat) { return this.rivals.find(r => r.slot === seat)?.color; }
   setRivals(list = []) { for (const r of this.rivals) r.b.who = list.find(p => p.slot === r.slot) ?? null; }
   pickRival(wx, wy) { return this.rivals.find(r => Math.abs(wx - r.b.x) < 170 && wy < r.b.y + 40 && wy > r.b.y - 240) ?? null; }
-  rivalName(r) { return r.b.who ? `${r.b.who.crest ?? '👤'} ${r.b.who.username}` : 'Canto vago'; }
+  /** poder do seu reino (recalcula 1x por segundo) */
+  get myPower() { const now = performance.now(); if (!this.powAt || now - this.powAt > 1000) { this.powAt = now; this._pow = this.state.power(); } return this._pow; }
+  /** placa de poder sobre um castelo: punho dourado + número em letras douradas · k = escala (vista estratégica) */
+  powerTag(ctx, x, y, p, border, k = 1) {
+    const txt = fmtPower(p), fs = 22 * k, ic = 48 * k, h = 34 * k;
+    ctx.font = `800 ${fs}px "Fredoka", system-ui, sans-serif`;
+    const tw = ctx.measureText(txt).width, w = ic * .45 + 10 * k + tw + 16 * k, x0 = x - w / 2 + ic * .2, y0 = y - h / 2;
+    const bg = ctx.createLinearGradient(0, y0, 0, y0 + h); bg.addColorStop(0, '#6a3c18'); bg.addColorStop(1, '#2a1408');
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 6 * k; ctx.shadowOffsetY = 3 * k;
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x0, y0, w, h, h / 2); ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = 3 * k; ctx.strokeStyle = '#1e0f06'; ctx.stroke();
+    ctx.lineWidth = 2 * k; ctx.strokeStyle = border; ctx.beginPath(); ctx.roundRect(x0 + 2.5 * k, y0 + 2.5 * k, w - 5 * k, h - 5 * k, h / 2 - 2.5 * k); ctx.stroke();
+    // rótulo "PODER" na borda de cima
+    ctx.font = `800 ${10 * k}px "Fredoka", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const lx = x0 + ic * .3 + (w - ic * .3) / 2, lw = ctx.measureText('PODER').width + 10 * k;
+    ctx.fillStyle = '#1e0f06'; ctx.beginPath(); ctx.roundRect(lx - lw / 2, y0 - 7 * k, lw, 13 * k, 6 * k); ctx.fill();
+    ctx.fillStyle = '#ffd24a'; ctx.fillText('PODER', lx, y0 - .5 * k);
+    // punho saindo pela esquerda
+    if (A.fx.power) ctx.drawImage(A.fx.power, x0 - ic * .42, y - ic / 2 - 1 * k, ic, ic);
+    // número dourado com contorno
+    ctx.font = `800 ${fs}px "Fredoka", system-ui, sans-serif`;
+    const tx = x0 + ic * .45 + 6 * k + tw / 2, ty = y + 2 * k;
+    const tg = ctx.createLinearGradient(0, ty - fs / 2, 0, ty + fs / 2); tg.addColorStop(0, '#fffbe0'); tg.addColorStop(.5, '#ffd24a'); tg.addColorStop(1, '#e8861a');
+    ctx.lineJoin = 'round'; ctx.lineWidth = 5 * k; ctx.strokeStyle = '#2b1206'; ctx.strokeText(txt, tx, ty);
+    ctx.fillStyle = tg; ctx.fillText(txt, tx, ty);
+    ctx.restore(); ctx.textBaseline = 'alphabetic';
+  }
+  rivalName(r) { return r.b.who ? `${r.b.who.crest ?? '👤'} ${r.b.who.username}` : 'Reino vago'; }
   /** direção do centro do mapa a partir do castelo (para a câmera abrir olhando para o mapa) */
   get toCenter() { return { x: this.home.x < this.width / 2 ? 1 : -1, y: this.home.y < this.height / 2 ? 1 : -1 }; }
   /** atualiza quem domina cada área: começa ou para a renda (state.areaCtl) */
@@ -273,6 +306,7 @@ export class WorldScene {
       const post = { x: f.x + Math.cos(a) * r * (i % 2 ? 1 : -1) * 1.3, y: f.y + Math.sin(a) * r * .55 + 10 };
       if (!this.walkableAt(post.x, post.y)) { post.x = f.x + (Math.random() - .5) * 60; post.y = f.y + 10; }
       const u = this.add(new Unit(c.color, type, post.x, post.y, d.ulv));
+      if (d.ulv > 1) { const k = CAMP_LEVEL_MULT[d.ulv - 1] / LEVEL_MULT[d.ulv - 1], s = u.stats; s.hp = Math.round(s.hp * k); s.def = Math.round((s.def ?? 0) * k); if (s.dmg) s.dmg = Math.round(s.dmg * k * 10) / 10; if (s.heal) s.heal = Math.round(s.heal * k * 10) / 10; u.hp = u.maxHp = s.hp; }
       u.side = 'enemy'; u.camp = c; u.post = post; u.guardPose = type !== 'archer' && !UNITS[type].monster && Math.random() < .5;
       u.flip = post.x > f.x ? false : true;
       if (c.kind === 'boss') { u.post = { x: f.x, y: f.y + 30 }; u.x = u.post.x; u.y = u.post.y; u.hideBar = true; u.guardPose = false; u.flip = true; }
@@ -298,7 +332,7 @@ export class WorldScene {
     return o;
   }
   /** cor das tropas que defendem c */
-  campColor(c) { return c.rivalTower && c.building === c.rivalTower ? RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red' : c.color; }
+  campColor(c) { return c.rivalTower && c.building === c.rivalTower ? this.seatColor(this.towerSeat[c.slot]) ?? 'red' : c.color; }
   /** recompensas de vitória: saque (entregue na volta), gemas na hora e XP do herói */
   winRewards(c, march, b) {
     if (march?.hero) {   // XP do herói (covil de monstros vale mais)
@@ -426,7 +460,7 @@ export class WorldScene {
   /** torre de outro jogador: prédio na cor dele com a guarnição que ele mandou · dá para atacar e tomar */
   makeRivalTower(c) {
     if (c.rivalTower?.alive) return this.syncRivalGuards(c);
-    const color = RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red', d = c.def;
+    const color = this.seatColor(this.towerSeat[c.slot]) ?? 'red', d = c.def;
     const b = this.add(new Castle({ x: c.x, y: c.y, fw: d.fw, fh: d.fh, baseY: 226, team: color, img: A.buildings[color].Tower }, TOWER.ownHp(c.level), 60));
     b.camp = c; c.building = c.rivalTower = b; c.guards = []; c.awake = false;
     this.syncRivalGuards(c);
@@ -435,7 +469,7 @@ export class WorldScene {
   syncRivalGuards(c) {
     const b = c.rivalTower; if (!b?.alive) return;
     if (!c.awake) { c.guards = []; return; }
-    const G = this.rivalGar[c.slot] ?? {}, want = G.n ?? {}, color = RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red', f = b.front;
+    const G = this.rivalGar[c.slot] ?? {}, want = G.n ?? {}, color = this.seatColor(this.towerSeat[c.slot]) ?? 'red', f = b.front;
     c.guards = c.guards.filter(u => u.alive);
     const have = {}; for (const u of c.guards) have[u.type] = (have[u.type] ?? 0) + 1;
     for (const t of new Set([...Object.keys(have), ...Object.keys(want)])) {
@@ -523,7 +557,7 @@ export class WorldScene {
   }
   /** posições das marchas de outro jogador (chegam ~2x por segundo) */
   remoteSquads(seat, list) {
-    const color = RIVAL_COLORS[seat] ?? 'red', now = performance.now();
+    const color = this.seatColor(seat) ?? 'red', now = performance.now();
     for (const s of list) {
       const key = seat + ':' + s.id;
       let g = this.ghosts.get(key);
@@ -773,6 +807,11 @@ export class WorldScene {
     this.hooks.battleEnd?.();
   }
   /** alguma tropa está andando (indo para a batalha ou voltando)? — som da marcha */
+  /** suas tropas (indo atacar o chefe) já estão no território dele, e ele ainda está de pé */
+  get bossBattle() {
+    return this.marches.some(m => m.phase === 'go' && m.camp?.kind === 'boss' && m.camp.building
+      && m.units.some(u => u.alive && this.areaAt(u.x, u.y)?.id === m.camp.region));
+  }
   get marching() { return this.marches.some(m => m.units.some(u => u.alive && u.moving)); }
   marchCenter(m) {
     const us = m.units.filter(u => u.alive);
@@ -1362,17 +1401,17 @@ export class WorldScene {
           this.bossBar(ctx, u.x, top, u.hp, u.maxHp);
         } else if (!c.building) pill(ctx, `👑 ${c.def.name} volta em ${mmss(c.deadUntil - this.state.now)}`, p.x, p.y - 40, { size: 15, bg: 'rgba(43,29,19,.8)', border: '#ff4a5a' });
       } else if (c.rivalTower && c.building === c.rivalTower) {
-        const b = c.rivalTower, seat = this.towerSeat[c.slot], color = RIVAL_COLORS[seat], top = b.y - b.baseY + 10, g = Object.values(this.campGuardCounts(c)).reduce((s, n) => s + n, 0);
+        const b = c.rivalTower, seat = this.towerSeat[c.slot], color = this.seatColor(seat), top = b.y - b.baseY + 10, g = Object.values(this.campGuardCounts(c)).reduce((s, n) => s + n, 0);
         if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, 100, b.hp / b.maxHp);
         pill(ctx, `🏰 ${this.seatName(seat)}${g ? ` · 🛡 ${g}` : ''}`, b.x, top - 24, { size: 15, border: COLORS[color]?.color, bg: 'rgba(90,24,20,.9)' });
         const ls = this.lockedBy(c);
-        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[RIVAL_COLORS[ls]]?.color, bg: 'rgba(90,24,20,.9)' });
+        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[this.seatColor(ls)]?.color, bg: 'rgba(90,24,20,.9)' });
       } else if (c.building) {
         const b = c.building, top = b.y - b.baseY + 10;
         if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, Math.min(160, b.radius * 1.2), b.hp / b.maxHp);
         pill(ctx, c.kind === 'tower' ? `🏰 Torre Nv ${c.level}` : c.def.monster ? `💀 Nv ${c.level}` : `⚔ Nv ${c.level}`, b.x, top - 24, { size: 16, border: c.kind === 'tower' ? '#ffd84a' : campTint(c) });
         const ls = this.lockedBy(c);
-        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[RIVAL_COLORS[ls]]?.color, bg: 'rgba(90,24,20,.9)' });
+        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[this.seatColor(ls)]?.color, bg: 'rgba(90,24,20,.9)' });
       } else if (c.kind === 'tower') {
         const s = Math.max(0, Math.ceil(c.deadUntil - this.state.now));
         ctx.fillStyle = 'rgba(43,29,19,.35)'; ctx.beginPath(); ctx.ellipse(p.x, p.y - 10, 70, 22, 0, 0, 7); ctx.fill();
@@ -1382,10 +1421,14 @@ export class WorldScene {
     for (const g of this.ghosts.values()) {
       const us = g.units.filter(u => u.alive); if (!us.length || this.fogged(us[0].x, us[0].y)) continue;
       const x = us.reduce((s, u) => s + u.x, 0) / us.length, y = Math.min(...us.map(u => u.y));
-      pill(ctx, `⚔ ${this.seatName(g.seat)}`, x, y - 120, { size: 14, border: COLORS[RIVAL_COLORS[g.seat]]?.color, bg: 'rgba(90,24,20,.85)' });
+      pill(ctx, `⚔ ${this.seatName(g.seat)}`, x, y - 120, { size: 14, border: COLORS[this.seatColor(g.seat)]?.color, bg: 'rgba(90,24,20,.85)' });
     }
     pill(ctx, 'Sua Vila', this.home.x, this.home.y - 262, { size: 18, border: '#4fb4ff', bg: 'rgba(29,79,143,.9)' });
-    for (const r of this.rivals) pill(ctx, this.rivalName(r), r.b.x, r.b.y - 262, r.b.who ? { size: 18, border: COLORS[r.color].color, bg: 'rgba(90,24,20,.9)' } : { size: 16, bg: 'rgba(43,29,19,.7)' });
+    this.powerTag(ctx, this.home.x, this.home.y - 318, this.myPower, '#4fb4ff', 1.5);
+    for (const r of this.rivals) {
+      pill(ctx, this.rivalName(r), r.b.x, r.b.y - 262, r.b.who ? { size: 18, border: COLORS[r.color].color, bg: 'rgba(90,24,20,.9)' } : { size: 16, bg: 'rgba(43,29,19,.7)' });
+      if (r.b.who?.power != null) this.powerTag(ctx, r.b.x, r.b.y - 318, r.b.who.power, COLORS[r.color].color, 1.5);
+    }
     this.drawAreaLabels(ctx, cam);
     this.drawAreaFlags(ctx, cam, t);
     this.drawFogLabels(ctx, cam);
@@ -1546,7 +1589,11 @@ export class WorldScene {
     for (const s of this.sites) if (this.fog[s.region] <= .5) dot(s.b.x, s.b.y - 40, 7, s.id === 'sanctuary' ? '#c9a0ff' : '#ff7aa0');
     this.drawAreaFlags(ctx, cam, t);
     pill(ctx, '🏰 Sua Vila', this.home.x, this.home.y - 80 * z, { size: Math.round(15 * z), pad: 6 * z, bg: 'rgba(29,79,143,.95)', border: '#8fd0ff' });
-    for (const r of this.rivals) pill(ctx, this.rivalName(r), r.b.x, r.b.y - 80 * z, { size: Math.round(14 * z), pad: 6 * z, bg: r.b.who ? 'rgba(90,24,20,.92)' : 'rgba(43,29,19,.75)', border: r.b.who ? COLORS[r.color].color : null });
+    this.powerTag(ctx, this.home.x, this.home.y - 118 * z, this.myPower, '#8fd0ff', z * .8);
+    for (const r of this.rivals) {
+      pill(ctx, this.rivalName(r), r.b.x, r.b.y - 80 * z, { size: Math.round(14 * z), pad: 6 * z, bg: r.b.who ? 'rgba(90,24,20,.92)' : 'rgba(43,29,19,.75)', border: r.b.who ? COLORS[r.color].color : null });
+      if (r.b.who?.power != null) this.powerTag(ctx, r.b.x, r.b.y - 118 * z, r.b.who.power, COLORS[r.color].color, z * .8);
+    }
     for (const a of this.areas) {
       const x = a.cx * TILE, y = a.cy * TILE, fog = this.fog[a.id] > .5, own = this.areaOwned(a), ctl = this.areaControlled(a);
       pill(ctx, fog ? `☁ ${a.name}` : `${ctl ? '🏳 ' : ''}${a.name}`, x, y - 14 * z, { size: Math.round(15 * z), pad: 6 * z, bg: ctl ? 'rgba(29,79,143,.92)' : 'rgba(43,29,19,.85)', border: ctl ? '#8fd0ff' : null });
@@ -1559,7 +1606,7 @@ export class WorldScene {
     g.save(); g.globalAlpha = .9; g.imageSmoothingEnabled = true; g.drawImage(this.areaLayer(), 0, 0, this.map.W * s, this.map.H * s); g.restore();
     for (const c of this.camps) {
       if (this.fog[c.region] > .5) continue;
-      if (c.kind === 'tower') { g.fillStyle = this.isOwnedTower(c) ? '#4fb4ff' : this.towerSeat[c.slot] != null ? COLORS[RIVAL_COLORS[this.towerSeat[c.slot]]].color : c.building ? '#e2533f' : '#6b5a4a'; g.fillRect(c.x * s, c.y * s, 2 * s, s * 1.5); }
+      if (c.kind === 'tower') { g.fillStyle = this.isOwnedTower(c) ? '#4fb4ff' : this.towerSeat[c.slot] != null ? COLORS[this.seatColor(this.towerSeat[c.slot])].color : c.building ? '#e2533f' : '#6b5a4a'; g.fillRect(c.x * s, c.y * s, 2 * s, s * 1.5); }
       else if (c.building) { g.fillStyle = campTint(c); g.fillRect(c.x * s, c.y * s, c.def.fw * s, c.def.fh * s); }
     }
     g.fillStyle = '#1d4f8f'; g.fillRect(HOME.x * s, HOME.y * s, 5 * s, 2 * s);

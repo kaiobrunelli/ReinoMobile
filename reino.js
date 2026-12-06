@@ -34,6 +34,8 @@ const COLORS = {
   purple: { name: 'Roxo',     folder: 'Purple', color: '#b07cff' },
   red:    { name: 'Vermelho', folder: 'Red',    color: '#ff5d5d' },
   black:  { name: 'Preto',    folder: 'Black',  color: '#8b8fa3' },
+  // 5ª cor de rival: a arte azul com o azul trocado por verde (assets.js) · hue = matiz de destino
+  green:  { name: 'Verde',    folder: 'Blue',   color: '#5fd068', recolor: { from: [180, 255], to: 118 } },
 };
 const PLAYER = 'blue';
 
@@ -194,7 +196,17 @@ const trainTimeOf = b => BUILDINGS[b.type].trainTime?.[Math.max(1, b.level) - 1]
 const queueMaxOf = b => BUILDINGS[b.type].queueMax?.[Math.max(1, b.level) - 1] ?? 6;
 
 /* ---------------- tempos ---------------- */
-const BUILD_TIME = 8;     // construir ou subir nível de prédio (conta só depois que o construtor chega)
+const BUILD_TIME = 8;
+/** tempo de obra de um prédio (o Castelo tem o próprio) */
+const buildTimeOf = type => BUILDINGS[type]?.buildTime ?? BUILD_TIME;
+/** tempo para erguer a (n+1)-ésima cópia de um prédio novo (ex.: 2ª fazenda 20s, 3ª 1 min) */
+const newBuildTime = (type, n) => { const T = BUILDINGS[type]?.nthTime; return T ? T[Math.min(n, T.length - 1)] : buildTimeOf(type); };
+/** seções da página Construir */
+const SHOP_GROUPS = [
+  ['Recursos e moradia', 'Produzem ouro, madeira e carne e abrigam o exército', ['lumber', 'mine', 'farm', 'house']],
+  ['Militar', 'Treinam as tropas', ['barracks', 'archery', 'monastery', 'wizardhouse', 'stable']],
+  ['Ofícios e especiais', 'Materiais, comércio, heróis e relíquias', ['forge', 'market', 'tavern', 'mythforge']],
+];     // construir ou subir nível de prédio (conta só depois que o construtor chega)
 const TRAIN_TIME = 3;     // cada unidade
 const RESEARCH_TIME = 5;  // melhoria de unidade
 const BUILDERS = 2;       // obras simultâneas
@@ -273,7 +285,8 @@ Object.assign(UNITS, {
                desc: 'Chefe do mapa: espadão que acerta vários de uma vez e armadura pesada.' },
 });
 const MILITARY = ['warrior', 'axeman', 'swordsman', 'lancer', 'archer', 'monk', 'wizard', 'knight', 'hero'];
-const LEVEL_MULT = [1, 1.35, 1.8];                     // vida, ataque e defesa por nível (1, 2, 3)
+const LEVEL_MULT = [1, 1.15, 1.3];
+const CAMP_LEVEL_MULT = [1, 1.35, 1.8];   // guardas dos acampamentos neutros mantêm a força antiga (o mapa não ficou mais fácil)                     // vida, ataque e defesa por nível (1, 2, 3) · era 1,35/1,8: uma melhoria quase dobrava o ataque
 const UNIT_UPGRADE_COST = [null, { gold: 150, wood: 100, meat: 60 }, { gold: 400, wood: 300, meat: 160 }];
 
 /* ---------------- árvore de habilidades (paga com gemas) ----------------
@@ -373,7 +386,9 @@ const afterDefense = (n, def) => Math.max(Math.ceil(n * .3), n - (def ?? 0));
 const BUILDINGS = {
   // files: arte de cada nível (assets/buildings/castelo1..4.png — tools/preparar-castelo.js) · maxLv: o castelo vai até o Nv 4
   castle:    { name: 'Castelo', img: 'Castle', fw: 5, fh: 2, baseY: 246, radius: 150, maxLv: 4,
-               files: ['assets/buildings/castelo1.png', 'assets/buildings/castelo2.png', 'assets/buildings/castelo3.png', 'assets/buildings/castelo4.png'],
+               files: ['assets/buildings/castelo1.png', 'assets/buildings/castelo2.png', 'assets/buildings/castelo3.png', 'assets/buildings/castelo3.png'],   // Nv 4 repete o maior
+               obra: 'assets/buildings/castelo-obra.png',   // andaime: aparece só enquanto o castelo está sendo melhorado
+               buildTime: 30,                               // melhorar o castelo demora mais que os outros prédios
                desc: 'Coração da vila: cresce a cada nível. Cada nível libera mais prédios e níveis de prédio e de tropa; o Nv 4 traz um 3º construtor.',
                // custo de melhoria 15% menor (era 400/400/100 e 900/900/300)
                cost: [null, { gold: 340, wood: 340, meat: 85 }, { gold: 765, wood: 765, meat: 255 }, { gold: 1600, wood: 1600, meat: 500, steel: 10 }], limit: [1, 1, 1, 1] },
@@ -385,10 +400,11 @@ const BUILDINGS = {
                cost: [{ wood: 60 }, { wood: 160, gold: 60 }, { wood: 380, gold: 150 }], limit: [3, 4, 5, 6] },
   farm:      { name: 'Fazenda', img: 'House2', fw: 3, fh: 2, baseY: 170, produces: 'meat',
                rate: [0.7, 1.2, 2.0], cap: [100, 220, 400], desc: 'Ovelhas e um pastor garantem a comida das tropas.',
-               cost: [{ gold: 40, wood: 40 }, { gold: 120, wood: 120 }, { gold: 280, wood: 280 }], limit: [1, 2, 3, 4] },
+               cost: [{ gold: 40, wood: 40 }, { gold: 120, wood: 120 }, { gold: 280, wood: 280 }], limit: [3, 4, 5, 6],
+               nthTime: [8, 20, 60, 120, 180, 240] },   // tempo de obra da 1ª, 2ª, 3ª... fazenda (s)
   house:     { name: 'Casa', img: 'House3', fw: 2, fh: 1, baseY: 170, housing: [10, 20, 32],   // tropas por casa em cada nível (era 6/10/15)
                desc: 'Moradia das tropas: aumenta o tamanho do exército.',
-               cost: [{ gold: 60, wood: 80 }, { gold: 150, wood: 180 }, { gold: 350, wood: 400 }], limit: [2, 3, 4, 5] },
+               cost: [{ gold: 60, wood: 80 }, { gold: 150, wood: 180 }, { gold: 350, wood: 400 }], limit: [3, 4, 5, 6] },
   barracks:  { name: 'Quartel', img: 'Barracks', fw: 3, fh: 2, baseY: 242, trains: ['warrior', 'axeman', 'swordsman', 'lancer', 'knight'], trainTime: [3, 2.4, 1.8], queueMax: [6, 8, 10],
                desc: 'Treina Guerreiros, Machadeiros, Espadachins, Lanceiros e (com a Ferraria pronta) o Cavaleiro de Aço. Cada nível dá mais vida e defesa à infantaria, treina mais rápido e libera tropas de nível maior.',
                cost: [{ gold: 100, wood: 120 }, { gold: 250, wood: 250 }, { gold: 500, wood: 500 }], limit: [1, 1, 1] },
@@ -503,7 +519,7 @@ const CAMP_RESPAWN = 45;          // segundos para o acampamento/covil reaparece
    O mundo é dividido em ÁREAS. Cada área tem 2–4 TORRES de controle: com "need" delas (a maioria)
    a área é sua e paga uma renda a cada "cycle" segundos. Acampamentos e covis são inimigos que
    aparecem em lugares aleatórios da área (farm de saque, gemas, materiais e XP). */
-const WORLD_VERSION = 4;            // 4: mapa de 4 jogadores (160×100, um castelo em cada canto) · 3: mapa 15% maior (147×92) ·            // 3: mapa 15% maior (147×92) ·            // mapa novo (128×80 com territórios): saves antigos recomeçam o mundo
+const WORLD_VERSION = 5;            // 5: mapa de 6 reinos (212×95, grade 7×3) ·            // 4: mapa de 4 jogadores (160×100, um castelo em cada canto) · 3: mapa 15% maior (147×92) ·            // 3: mapa 15% maior (147×92) ·            // mapa novo (128×80 com territórios): saves antigos recomeçam o mundo
 /* bandeira de cada território: cor do pano, cor da faixa e emblema (pelo nome da área) */
 const AREA_FLAGS = {
   'Planície do Castelo': { c: '#3f7fd6', b: '#ffd84a', e: '🏰' },
@@ -521,12 +537,19 @@ const AREA_FLAGS = {
   'Planalto Gelado':     { c: '#cfe8ff', b: '#3f7fd6', e: '❄' },
   'Vale das Cinzas':     { c: '#3a3a3a', b: '#ff7a2a', e: '🌋' },
   'Fortaleza Negra':     { c: '#1b1218', b: '#c8283a', e: '💀' },
+  'Campos de Lavanda':   { c: '#8a5ad6', b: '#f3e0ff', e: '💐' },
+  'Pedreira Antiga':     { c: '#8a8a8a', b: '#3a3a3a', e: '⛏' },
+  'Bosque Encantado':    { c: '#2fa88a', b: '#e0fff4', e: '✨' },
+  'Prado das Flores':    { c: '#e06a9a', b: '#fff0a8', e: '🌸' },
+  'Penhasco das Águias': { c: '#a8743a', b: '#f6e2b0', e: '🦅' },
+  'Costa Esmeralda':     { c: '#1f9a7a', b: '#bff6e4', e: '🐚' },
 };
 /* brasão de cada território (assets/ui/badges — tools/recortar-brasoes.js) */
 const AREA_BADGE = {
   'Planície do Castelo': 'knight', 'Campos de Trigo': 'boar', 'Bosque dos Ecos': 'stag', 'Vale Dourado': 'sun', 'Lagoa Prateada': 'arcane',
   'Colinas do Vento': 'eagle', 'Pântano Sombrio': 'spider', 'Desfiladeiro Rubro': 'phoenix', 'Terras Altas': 'forge', 'Floresta Antiga': 'serpent',
   'Baía dos Corsários': 'kraken', 'Ruínas do Norte': 'skull', 'Planalto Gelado': 'frost', 'Vale das Cinzas': 'shadow', 'Fortaleza Negra': 'demon',
+  'Campos de Lavanda': 'arcane', 'Pedreira Antiga': 'forge', 'Bosque Encantado': 'stag', 'Prado das Flores': 'sun', 'Penhasco das Águias': 'eagle', 'Costa Esmeralda': 'serpent',
 };
 const badgeOf = a => AREA_BADGE[a?.name] ?? 'abyss';
 const badgeUrl = a => `assets/ui/badges/${badgeOf(a)}.png`;
@@ -881,7 +904,7 @@ const EXPEDITIONS = {
 const EXP_RARITY = { common: 1, rare: 1.15, epic: 1.3, legendary: 1.5, mythic: 1.75 };
 const EXP_MATS = ['bone', 'hide', 'shadow', 'shell', 'horn'];
 const DAILY = { count: 5, chest: { gold: 600, meat: 300, gems: 2, seal: 1 }, chestIcon: 'crown_pillow' };
-return { TILE, packUrl, ICON, RES_ICON, RES_NAME, RES_COLOR, UIC, RES_UIC, resIcon, COLORS, PLAYER, UNIT_SHEETS, trainTimeOf, queueMaxOf, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNITS, MILITARY, LEVEL_MULT, UNIT_UPGRADE_COST, SKILL_SHEETS, SKILL_BRANCHES, SKILLS, GEM_DROP, HEAVY, skillBonus, unitStats, afterDefense, BUILDINGS, PROD_BONUS, maxLvOf, buildersAt, SHOP_ORDER, RECIPES, CRAFT_QUEUE, IRON_PRICE, recipeCost, START, VILLAGE_MAP, VILLAGE_SHIFT, CAMPS, MONSTER_CAMPS, BOSS, BOSS_CAMP, campDef, campName, campTint, campImgUrl, CAMP_RESPAWN, WORLD_VERSION, AREA_FLAGS, AREA_BADGE, badgeOf, badgeUrl, areaFlag, AREA, TOWERS, TOWER, RAID, CRYSTAL, BUILD_PERKS, PERK_LABEL, buildPerks, HERO, HERO_TREES, HERO_TALENTS, talentPerks, mergePerks, talentText, HERO_SKILLS, ASCEND, MATERIALS, GEAR_SLOTS, GEAR, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, socketsOf, gearIcon, gearText, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, RARITY, RARITY_ORDER, HEROES, HERO_TRAITS, TAVERN, RTS_ENABLED, HERO_TIPS, ARROW_TOWER, ONLINE, PLAYER_CRESTS, STABLE_XP, MYTH_DISCOUNT, SHOW_TROOPS_IN_VILLAGE, QIC, MISSIONS, EXPEDITIONS, EXP_RARITY, EXP_MATS, DAILY };
+return { TILE, packUrl, ICON, RES_ICON, RES_NAME, RES_COLOR, UIC, RES_UIC, resIcon, COLORS, PLAYER, UNIT_SHEETS, trainTimeOf, queueMaxOf, BUILD_TIME, buildTimeOf, newBuildTime, SHOP_GROUPS, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNITS, MILITARY, LEVEL_MULT, CAMP_LEVEL_MULT, UNIT_UPGRADE_COST, SKILL_SHEETS, SKILL_BRANCHES, SKILLS, GEM_DROP, HEAVY, skillBonus, unitStats, afterDefense, BUILDINGS, PROD_BONUS, maxLvOf, buildersAt, SHOP_ORDER, RECIPES, CRAFT_QUEUE, IRON_PRICE, recipeCost, START, VILLAGE_MAP, VILLAGE_SHIFT, CAMPS, MONSTER_CAMPS, BOSS, BOSS_CAMP, campDef, campName, campTint, campImgUrl, CAMP_RESPAWN, WORLD_VERSION, AREA_FLAGS, AREA_BADGE, badgeOf, badgeUrl, areaFlag, AREA, TOWERS, TOWER, RAID, CRYSTAL, BUILD_PERKS, PERK_LABEL, buildPerks, HERO, HERO_TREES, HERO_TALENTS, talentPerks, mergePerks, talentText, HERO_SKILLS, ASCEND, MATERIALS, GEAR_SLOTS, GEAR, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, socketsOf, gearIcon, gearText, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, RARITY, RARITY_ORDER, HEROES, HERO_TRAITS, TAVERN, RTS_ENABLED, HERO_TIPS, ARROW_TOWER, ONLINE, PLAYER_CRESTS, STABLE_XP, MYTH_DISCOUNT, SHOW_TROOPS_IN_VILLAGE, QIC, MISSIONS, EXPEDITIONS, EXP_RARITY, EXP_MATS, DAILY };
 })();
 
 /* ===== assets.js ===== */
@@ -954,6 +977,7 @@ async function loadAll(onProgress) {
   // ---- unidades e prédios em todas as cores ----
   for (const [id, c] of Object.entries(COLORS)) {
     A.units[id] = {};
+    if (c.recolor) { A.buildings[id] = {}; continue; }   // cor derivada: montada no fim, a partir da azul
     for (const [type, def] of Object.entries(UNIT_SHEETS)) {
       if (def.proc || (def.only && !def.only.includes(id))) continue;
       A.units[id][type] = {};
@@ -971,6 +995,7 @@ async function loadAll(onProgress) {
   for (const [type, def] of Object.entries(UNIT_SHEETS)) if (def.proc)
     add(loadImage(encodeURI(def.proc)), img => { const s = procSheets(img, def); for (const id of Object.keys(COLORS)) A.units[id][type] = s; });
   add(loadImage('assets/ui/res/crystal.png'), img => { A.fx.crystal = img; });
+  add(loadImage('assets/ui/icons/power.png'), img => { A.fx.power = img; });   // punho com raios: placa de poder dos reinos
   add(loadImage('assets/buildings/masmorra.png'), img => { A.fx.dungeon = img; });
   for (let i = 1; i <= 5; i++) add(loadImage(`assets/units/monsters/den${i}.png`), img => { A.monsters['den' + i] = img; });
 
@@ -980,6 +1005,9 @@ async function loadAll(onProgress) {
   // arte por nível (castelo1..4): A.art.castle1 …
   for (const [type, d] of Object.entries(BUILDINGS)) (d.files ?? []).forEach((f, i) =>
     jobs.push(loadImage(encodeURI(f)).then(img => { A.art[type + (i + 1)] = img; }, () => {})));
+
+  for (const [type, d] of Object.entries(BUILDINGS)) if (d.obra)
+    jobs.push(loadImage(encodeURI(d.obra)).then(img => { A.art[type + 'Obra'] = img; }, () => {}));   // castelo em obra (andaime)
 
   // ---- brasões dos territórios ----
   for (const b of new Set([...Object.values(AREA_BADGE), 'abyss'])) add(loadImage(`assets/ui/badges/${b}.png`), img => { A.badges[b] = img; });
@@ -1030,6 +1058,39 @@ async function loadAll(onProgress) {
   let done = 0;
   jobs.forEach(j => j.then(() => onProgress?.(++done / jobs.length)));
   await Promise.all(jobs);
+  for (const [id, c] of Object.entries(COLORS)) if (c.recolor) deriveColor(id, c.recolor);
+}
+
+/** cor nova a partir da arte azul: só os pixels azuis (matiz entre from[0] e from[1], com saturação) mudam de matiz;
+   pele, madeira, metal e contorno continuam iguais */
+function recolorImg(img, { from: [h0, h1], to }) {
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), p = d.data, mid = (h0 + h1) / 2;
+  for (let i = 0; i < p.length; i += 4) {
+    if (!p[i + 3]) continue;
+    const r = p[i] / 255, gg = p[i + 1] / 255, b = p[i + 2] / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), dl = mx - mn;
+    if (dl < .08) continue;   // cinza/preto/branco: fica
+    let h = mx === r ? ((gg - b) / dl) % 6 : mx === gg ? (b - r) / dl + 2 : (r - gg) / dl + 4; h *= 60; if (h < 0) h += 360;
+    if (h < h0 || h > h1) continue;
+    const l = (mx + mn) / 2, s = dl / (1 - Math.abs(2 * l - 1));
+    const nh = ((to + (h - mid) * .6) % 360 + 360) % 360;   // mantém um pouco da variação de tom
+    const C2 = (1 - Math.abs(2 * l - 1)) * s, X = C2 * (1 - Math.abs((nh / 60) % 2 - 1)), m0 = l - C2 / 2;
+    const [rr, g2, bb] = nh < 60 ? [C2, X, 0] : nh < 120 ? [X, C2, 0] : nh < 180 ? [0, C2, X] : nh < 240 ? [0, X, C2] : nh < 300 ? [X, 0, C2] : [C2, 0, X];
+    p[i] = (rr + m0) * 255; p[i + 1] = (g2 + m0) * 255; p[i + 2] = (bb + m0) * 255;
+  }
+  g.putImageData(d, 0, 0);
+  return c;
+}
+function deriveColor(id, rc) {
+  const B = A.units.blue;
+  for (const [type, anims] of Object.entries(B)) {
+    if (A.units[id][type] || UNIT_SHEETS[type]?.only) continue;   // monstros já são de todas as cores; arte só azul cai no azul
+    A.units[id][type] = Object.fromEntries(Object.entries(anims).map(([k, s]) => [k, { ...s, img: recolorImg(s.img, rc) }]));
+  }
+  for (const [f, img] of Object.entries(A.buildings.blue)) A.buildings[id][f] = recolorImg(img, rc);
+  if (A.fx.arrow_blue) A.fx['arrow_' + id] = recolorImg(A.fx.arrow_blue, rc);
+  if (A.fx.heal_blue) A.fx['heal_' + id] = { ...A.fx.heal_blue, img: recolorImg(A.fx.heal_blue.img, rc) };
 }
 return { loadImage, sheet, A, loadAll };
 })();
@@ -1039,7 +1100,7 @@ __m['state'] = (() => {
 // Estado persistente do jogador e todas as regras de economia:
 // obras com tempo, produção dos geradores, fila de treino, melhorias de unidade e salvamento.
 const { MISSIONS, DAILY, EXPEDITIONS, EXP_RARITY, EXP_MATS } = __m['config'];
-const { BUILDINGS, UNITS, MILITARY, START, AREA, WORLD_VERSION, RECIPES, recipeCost, IRON_PRICE, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNIT_UPGRADE_COST, SKILLS, skillBonus, MYTHIC, MYTHIC_DROP, socketsOf, buildPerks, trainTimeOf, queueMaxOf, CRAFT_QUEUE, RAID, HERO, HERO_TALENTS, talentPerks, mergePerks, unitStats, afterDefense, HERO_STATS, GEAR, ASCEND, HERO_SKILLS, SANCTUARY, DUNGEON, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, STABLE_XP, MYTH_DISCOUNT, VILLAGE_MAP, VILLAGE_SHIFT, maxLvOf, buildersAt } = __m['config'];
+const { BUILDINGS, UNITS, MILITARY, START, AREA, WORLD_VERSION, RECIPES, recipeCost, IRON_PRICE, BUILD_TIME, buildTimeOf, newBuildTime, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNIT_UPGRADE_COST, SKILLS, skillBonus, MYTHIC, MYTHIC_DROP, socketsOf, buildPerks, trainTimeOf, queueMaxOf, CRAFT_QUEUE, RAID, HERO, HERO_TALENTS, talentPerks, mergePerks, unitStats, afterDefense, HERO_STATS, GEAR, ASCEND, HERO_SKILLS, SANCTUARY, DUNGEON, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, STABLE_XP, MYTH_DISCOUNT, VILLAGE_MAP, VILLAGE_SHIFT, maxLvOf, buildersAt } = __m['config'];
 
 const SAVE_KEY = 'reino.vila.v1';
 /** "herói nenhum": só para as telas não quebrarem antes do primeiro recrutamento */
@@ -1055,7 +1116,7 @@ class GameState {
   }
 
   reset() {
-    this.slot = 0;   // canto do mapa de 4 jogadores (0 noroeste · 1 nordeste · 2 sudoeste · 3 sudeste)
+    this.slot = 0;   // reino no mapa de 6 (0 noroeste · 1 nordeste · 2 sudoeste · 3 sudeste · 4 norte · 5 sul)
     this.now = 0;
     this.nextId = 1;
     this.res = { ...START.res };
@@ -1127,6 +1188,20 @@ class GameState {
   /** bônus para os atributos do herói h (árvore + prédios + o crescimento dele) */
   heroBonus(h = this.hero, B = this.bonus()) { return { ...B, perk: mergePerks(B.perk, { hero: this.heroGrowth(h) }) }; }
   /** atributos do herói h: base do catálogo + bônus (B pode vir com talentos da marcha) */
+  /** poder do reino (placa no Mundo): tropas pesam mais; recursos e tecnologia contam um pouco mesmo sem exército */
+  power() {
+    const f = u => u.hp * (1 + (u.def ?? 0) / 20) + (u.dmg ?? u.heal ?? 0) * 6;   // mesma régua do "Sua força" da marcha
+    const n = {}, add = o => { for (const [t, k] of Object.entries(o ?? {})) if (t !== 'hero' && UNITS[t] && k > 0) n[t] = (n[t] ?? 0) + k; };
+    add(this.army); add(this.away); for (const g of Object.values(this.garrison)) add(g);
+    let troops = 0;
+    for (const [t, k] of Object.entries(n)) troops += k * f(unitStats(t, this.unitLevel[t] ?? 1));
+    for (const h of this.heroes) { try { troops += f(this.heroStats(h)); } catch {} }
+    const r = this.res, res = ((r.gold ?? 0) + (r.wood ?? 0) + (r.meat ?? 0)) / 25 + ((r.plank ?? 0) + (r.iron ?? 0)) * 2 + (r.steel ?? 0) * 6 + (r.crystal ?? 0) * 3 + (r.arcane ?? 0) * 8;
+    const tech = Object.values(this.unitLevel).reduce((s, l) => s + (l - 1) * 150, 0)              // melhorias de tropa
+      + Object.values(this.skills).reduce((s, l) => s + l * 60, 0)                                   // árvore de habilidades
+      + this.buildings.reduce((s, b) => s + b.level * (b.type === 'castle' ? 250 : 40), 0);         // prédios (castelo vale mais)
+    return Math.round(troops + res + tech);
+  }
   heroStats(h = this.hero, B = this.heroBonus(h)) {
     const D = this.heroDef(h);
     const s = unitStats('hero', 1, B, { ...UNITS.hero, ...D.base, role: D.role, hit: D.look.hit, heal: D.base.heal, dmg: D.base.dmg || undefined });
@@ -1519,8 +1594,9 @@ class GameState {
     if (this.freeBuilders() <= 0) return 'Todos os construtores estão ocupados';
     if (!this.canAfford(def.cost[0])) return 'Recursos insuficientes';
     this.pay(def.cost[0]);
+    const n = this.count(type);   // quantas já existem: a próxima pode demorar mais (fazendas)
     const b = this.makeBuilding(type, tx, ty, 0);
-    b.build = { wait: true, to: 1 };   // o tempo só começa quando o construtor chegar (startBuild)
+    b.build = { wait: true, to: 1, nth: n };   // o tempo só começa quando o construtor chegar (startBuild)
     this.buildings.push(b);
     this.emit('build', b);
     return '';
@@ -1545,7 +1621,8 @@ class GameState {
   /** o construtor chegou na obra: começa a contar o tempo */
   startBuild(b) {
     if (!b.build?.wait) return;
-    b.build = { start: this.now, end: this.now + BUILD_TIME, to: b.build.to };
+    const t = b.build.to === 1 && b.build.nth != null ? newBuildTime(b.type, b.build.nth) : buildTimeOf(b.type);
+    b.build = { start: this.now, end: this.now + t, to: b.build.to };
     this.emit('buildStart', b);
   }
   /** recolhe o que o gerador acumulou */
@@ -1787,7 +1864,7 @@ class GameState {
     // mundo novo (territórios): o progresso do mundo antigo recomeça · a vila, tropas e heróis continuam
     if (data.world !== WORLD_VERSION) {
       for (const g of Object.values(this.garrison)) for (const [t, n] of Object.entries(g)) if (t !== 'hero') data.army[t] = (data.army?.[t] ?? 0) + n;
-      Object.assign(this, { camps: {}, towers: {}, areaCtl: {}, garrison: {}, crystals: {}, nextRaid: null });
+      Object.assign(this, { camps: {}, towers: {}, areaCtl: {}, garrison: {}, crystals: {}, nextRaid: null, bossDead: {} });
       this.worldReset = true;
     }
     // contra-ataque não chega logo ao abrir o jogo
@@ -2188,9 +2265,12 @@ function genVillage() {
    MUNDO — ilha grande dividida em TERRITÓRIOS (áreas). Cada área tem 2–4 torres de controle,
    lugares onde acampamentos e covis aparecem (aleatórios) e um cristal arcano.
    ===================================================================== */
-const WORLD_W = 160, WORLD_H = 100;   // mapa de 4 jogadores, um em cada canto (antes 147×92)
-/** castelos dos 4 jogadores (pegada 5×2): 0 noroeste · 1 nordeste · 2 sudoeste · 3 sudeste */
-const HOMES = [{ x: 14, y: 14 }, { x: WORLD_W - 19, y: 14 }, { x: 14, y: WORLD_H - 16 }, { x: WORLD_W - 19, y: WORLD_H - 16 }];
+/* mapa de 6 reinos: grade 7×3 de territórios, cada um ~10% menor que no mapa de 4 (160×100, grade 5×3) */
+const WORLD_W = 212, WORLD_H = 95;
+/** castelos dos 6 jogadores (pegada 5×2): 0 noroeste · 1 nordeste · 2 sudoeste · 3 sudeste · 4 norte · 5 sul
+   (0–3 ficam nos mesmos cantos do mapa de 4, para quem já tinha assento) */
+const HOMES = [{ x: 14, y: 14 }, { x: WORLD_W - 19, y: 14 }, { x: 14, y: WORLD_H - 16 }, { x: WORLD_W - 19, y: WORLD_H - 16 },
+  { x: Math.round(WORLD_W / 2) - 3, y: 14 }, { x: Math.round(WORLD_W / 2) - 3, y: WORLD_H - 16 }];
 const HOME = { ...HOMES[0] };          // castelo DESTE jogador (muda com setHomeSlot)
 /** Santuário e Masmorra de um canto (espelhados para ficarem dentro do mapa) */
 const sitesFor = h => {
@@ -2208,30 +2288,34 @@ function setHomeSlot(slot) {
   Object.assign(HOME, h);
   WORLD_SITES.splice(0, WORLD_SITES.length, ...sitesFor(h));
 }
-// nomes por distância do castelo (a área do castelo é a primeira; a mais longe, a última)
-const AREA_NAMES = ['Planície do Castelo', 'Campos de Trigo', 'Bosque dos Ecos', 'Vale Dourado', 'Lagoa Prateada', 'Colinas do Vento',
-  'Pântano Sombrio', 'Desfiladeiro Rubro', 'Terras Altas', 'Floresta Antiga', 'Baía dos Corsários', 'Ruínas do Norte', 'Planalto Gelado', 'Vale das Cinzas', 'Fortaleza Negra'];
+// nome de cada território, na ordem da grade 7×3 (linha de cima, meio, de baixo)
+const AREA_NAMES = [
+  'Planície do Castelo', 'Lagoa Prateada', 'Colinas do Vento', 'Campos de Lavanda', 'Pântano Sombrio', 'Desfiladeiro Rubro', 'Campos de Trigo',
+  'Ruínas do Norte', 'Terras Altas', 'Planalto Gelado', 'Fortaleza Negra', 'Vale das Cinzas', 'Floresta Antiga', 'Baía dos Corsários',
+  'Bosque dos Ecos', 'Pedreira Antiga', 'Bosque Encantado', 'Prado das Flores', 'Penhasco das Águias', 'Costa Esmeralda', 'Vale Dourado'];
+const GC = 7, GR = 3;   // colunas × linhas da grade
 const AREA_KINDS = ['wood', 'meat', 'gold', 'iron', 'crystal'];   // o que cada área rende (varia por área)
 
 function genWorld() {
   const m = new TileMap(WORLD_W, WORLD_H), { W, H } = m, N = W * H;
   const cx = W / 2, cy = H / 2, rx = W / 2 - 1.5, ry = H / 2 - 1.5;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const e = Math.abs((x + .5 - cx) / rx) ** 4 + Math.abs((y + .5 - cy) / ry) ** 4;   // quadrado arredondado: os 4 cantos têm terra
+    const e = Math.abs((x + .5 - cx) / rx) ** 4 + Math.abs((y + .5 - cy) / ry) ** 4;   // retângulo arredondado: os cantos têm terra
     const n = vnoise(x / 7, y / 7, 11) * .6 + vnoise(x / 3, y / 3, 12) * .4;
     if (e + (n - .45) * .6 < 1) m.land[m.idx(x, y)] = 1;
   }
 
-  /* ---- territórios: grade 5×3 SIMÉTRICA (justa para os 4 cantos); cada tile vai para a semente mais perto (bordas onduladas)
-     cantos = terra natal de cada jogador (Nv 1) · faixa da borda = Nv 2–3, sem névoa · miolo = Nv 4 e a Fortaleza Negra (Nv 5) no centro */
+  /* ---- territórios: grade 7×3 SIMÉTRICA (justa para os 6 reinos); cada tile vai para a semente mais perto (bordas onduladas)
+     4 cantos + meio de cima e de baixo = terra natal de cada jogador (Nv 1) · faixa da borda = Nv 2–3, sem névoa
+     miolo = Nv 4 e a Fortaleza Negra (Nv 5) no centro */
   const seeds = [], grid = [];
-  for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) {
-    const mi = Math.min(i, 4 - i), mj = Math.min(j, 2 - j), sx = Math.sign(2 - i), sy = Math.sign(1 - j);
-    seeds.push({ x: (i + .5) * W / 5 + (hash(mi, mj, 201) - .5) * W / 5 * .4 * sx, y: (j + .5) * H / 3 + (hash(mi, mj, 202) - .5) * H / 3 * .4 * sy });
+  for (let j = 0; j < GR; j++) for (let i = 0; i < GC; i++) {
+    const mi = Math.min(i, GC - 1 - i), mj = Math.min(j, GR - 1 - j), sx = Math.sign((GC - 1) / 2 - i), sy = Math.sign((GR - 1) / 2 - j);
+    seeds.push({ x: (i + .5) * W / GC + (hash(mi, mj, 201) - .5) * W / GC * .4 * sx, y: (j + .5) * H / GR + (hash(mi, mj, 202) - .5) * H / GR * .4 * sy });
     grid.push({ i, j });
   }
-  const CORNER = [0, 4, 10, 14];   // sementes dos cantos, na ordem de HOMES
-  const hcs = HOMES.map(h => ({ x: h.x + 2.5 + (h.x < W / 2 ? 6 : -6), y: h.y + (h.y < H / 2 ? 5 : -3) }));
+  const CORNER = [0, 6, 14, 20, 3, 17];   // sementes das terras natais, na ordem de HOMES
+  const hcs = HOMES.map(h => { const mid = Math.abs(h.x + 2.5 - W / 2) < 8; return { x: h.x + 2.5 + (mid ? 0 : h.x < W / 2 ? 6 : -6), y: h.y + (h.y < H / 2 ? 5 : -3) }; });
   CORNER.forEach((s, k) => { seeds[s] = hcs[k]; });
   m.area = new Uint8Array(N);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -2240,13 +2324,15 @@ function genWorld() {
     seeds.forEach((s, i) => { const d = (s.x - wx) ** 2 + (s.y - wy) ** 2; if (d < bd) { bd = d; best = i; } });
     m.area[m.idx(x, y)] = best;
   }
-  // nível pela posição: cantos fáceis, centro forte (igual para os 4 jogadores)
-  const LV = [1, 2, 3, 2, 1, 2, 4, 5, 4, 2, 1, 2, 3, 2, 1];
-  const NAME_AT = [0, 4, 11, 5, 1, 6, 12, 14, 13, 7, 2, 8, 10, 9, 3];   // índice em AREA_NAMES
+  // nível pela posição: terras natais fáceis, centro forte (igual para os 6 jogadores)
+  const LV = [1, 2, 2, 1, 2, 2, 1,
+              3, 4, 4, 5, 4, 4, 3,
+              1, 2, 2, 1, 2, 2, 1];
   const areas = seeds.map((s, i) => {
     const slot = CORNER.indexOf(i), { i: gi, j: gj } = grid[i];
-    return { id: i, name: AREA_NAMES[NAME_AT[i]], level: LV[i], homeSlot: slot >= 0 ? slot : null, home: false, rank: NAME_AT[i],
-      edge: !(gj === 1 && gi >= 1 && gi <= 3),   // faixa da borda: sempre visível para todos
+    return { id: i, gi, gj, name: AREA_NAMES[i], level: LV[i], homeSlot: slot >= 0 ? slot : null, home: false, rank: i,
+      edge: !(gj === 1 && gi >= 1 && gi <= GC - 2),   // faixa da borda: sempre visível para todos
+      neutral: slot >= 0 ? 'camp' : (gi + gj) % 2 ? 'monster' : 'camp',   // 1 inimigo neutro por território: acampamento OU covil
       kind: slot >= 0 ? 'wood' : AREA_KINDS[Math.floor(hash(i, 5, 221) * AREA_KINDS.length)], cx: 0, cy: 0, n: 0, near: new Set(), towers: [], spots: [] };
   });
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -2259,7 +2345,7 @@ function genWorld() {
   CORNER.forEach((s, k) => { areas[s].cx = hcs[k].x; areas[s].cy = hcs[k].y; });
 
   /* ---- lugares: torres, acampamentos (aleatórios entre os lugares da área) e cristal ---- */
-  const allSites = HOMES.flatMap(sitesFor);   // os 4 cantos têm Santuário e Masmorra reservados (o mapa é igual para todos)
+  const allSites = HOMES.flatMap(sitesFor);   // as 6 terras natais têm Santuário e Masmorra reservados (o mapa é igual para todos)
   const taken = [...HOMES.map(h => ({ x: h.x + 2, y: h.y + 1, d: 9 })), ...allSites.map(w => ({ x: w.x + 1, y: w.y, d: 6 }))];
   const free = (x, y, d) => taken.every(t => Math.hypot(t.x - x, t.y - y) >= (d + t.d) / 2);
   const inArea = (a, x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!m.in(x, y) || m.area[m.idx(x, y)] !== a.id) return false; return true; };
@@ -2276,12 +2362,12 @@ function genWorld() {
   };
   const towers = [], campSpots = [], crystals = [];
   for (const a of areas) {
-    const nt = a.homeSlot != null ? 2 : 2 + Math.floor(hash(a.id, 7, 221) * 3), rot = hash(a.id, 8, 221) * 6.28;
+    const nt = a.homeSlot != null ? 1 : a.level >= 5 ? 3 : 2 + Math.floor(hash(Math.min(a.gi, GC - 1 - a.gi), Math.min(a.gj, GR - 1 - a.gj), 221) * 2), rot = hash(a.id, 8, 221) * 6.28;   // 1 em casa · 2–3 fora
     for (let k = 0; k < nt; k++) {   // torres espalhadas pela área (um setor para cada)
       const p = place(a, 2, 8, { ang: rot + k * 6.283 / nt, jit: 6.283 / nt, rMin: .4, rMax: .85, salt: k * 10 }) ?? place(a, 2, 7, { rMin: .15, rMax: .95, salt: 50 + k * 10 });
       if (p) { towers.push({ ...p, area: a.id }); a.towers.push(towers.length - 1); }
     }
-    const fw = a.level >= 5 ? 5 : 3, ns = a.homeSlot != null ? 2 : 3;
+    const fw = a.level >= 5 ? 5 : 3, ns = 2;   // 2 lugares: o inimigo neutro renasce no outro
     for (let k = 0; k < ns; k++) {   // lugares onde acampamento e covil podem aparecer
       const p = place(a, fw, 8, { rMin: 0, rMax: .75, salt: 100 + k * 10 }) ?? place(a, fw, 6, { rMin: 0, rMax: .95, salt: 150 + k * 10 });
       if (p) { campSpots.push({ ...p, area: a.id }); a.spots.push(campSpots.length - 1); }
@@ -2370,7 +2456,7 @@ function carve(m, x0, y0, x1, y1) {
   for (const t of m.layout.trees) if (!m.isHigh(t.x, t.y)) m.block[m.idx(t.x, t.y)] = 1;
   m.computeCliffs();
 }
-return { hash, vnoise, TileMap, VILLAGE_W, genVillage, WORLD_W, HOMES, HOME, WORLD_SITES, setHomeSlot, genWorld };
+return { hash, vnoise, TileMap, VILLAGE_W, genVillage, WORLD_W, WORLD_H, HOMES, HOME, WORLD_SITES, setHomeSlot, genWorld };
 })();
 
 /* ===== pathfinding.js ===== */
@@ -3295,6 +3381,10 @@ class VBuilding extends Building {
       this.drawBody(ctx);
       ctx.restore();
       this.drawScaffold(ctx, k);
+    } else if (this.def.obra && A.art[this.rec.type + 'Obra']) {
+      // castelo sendo melhorado: no lugar dele, a arte do andaime (base alinhada com a do castelo)
+      const img = A.art[this.rec.type + 'Obra'], b0 = this.baseY;
+      this.baseY = Math.round(img.height * .94); this.drawImg(ctx, img); this.baseY = b0;
     } else {
       this.drawBody(ctx);
       this.drawScaffold(ctx, 1 - k * .3);
@@ -3694,9 +3784,11 @@ return { VillageScene };
 __m['worldmap'] = (() => {
 // Cena do MUNDO: mapa externo com o castelo do jogador e acampamentos inimigos.
 // As tropas marcham pelo mapa (A*) e o combate é automático. Saque entregue ao voltar.
-const { TILE, areaFlag, badgeOf, AREA_CRYSTAL, campDef, campName, campTint, CAMP_RESPAWN, AREA, TOWER, CRYSTAL, HERO, HERO_SKILLS, HEROES, DUNGEON, ARROW_TOWER, COLORS, UNITS, UNIT_SHEETS, MILITARY, PLAYER, RES_COLOR, GEM_DROP, afterDefense, RAID, BOSS, BOSS_CAMP } = __m['config'];
+const { CAMP_LEVEL_MULT, LEVEL_MULT, TILE, areaFlag, badgeOf, AREA_CRYSTAL, campDef, campName, campTint, CAMP_RESPAWN, AREA, TOWER, CRYSTAL, HERO, HERO_SKILLS, HEROES, DUNGEON, ARROW_TOWER, COLORS, UNITS, UNIT_SHEETS, MILITARY, PLAYER, RES_COLOR, GEM_DROP, afterDefense, RAID, BOSS, BOSS_CAMP } = __m['config'];
 const { A } = __m['assets'];
 const { genWorld, HOME, HOMES, WORLD_SITES, setHomeSlot, hash } = __m['tilemap'];
+/** 12.345 → "12,3 mil" · 1.250.000 → "1,25 mi" */
+const fmtPower = n => n >= 1e6 ? `${(n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} mi` : n >= 1e4 ? `${(n / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : Math.round(n).toLocaleString('pt-BR');
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const { Pathfinder } = __m['pathfinding'];
 const { Entity, Prop, Tree, GoldRock, Sheep, Building, Castle, Unit, tinted, Effect, FloatText, Arrow, dist, teamRing } = __m['entities'];
@@ -3709,8 +3801,8 @@ const MARCH_BOOST = { max: .5, near: 500, far: 1800, rate: .2 };
 const RANGE_LEASH = 520;   // guardas não perseguem além disso do posto
 const STRAT_ZOOM = .3;     // abaixo deste zoom o mundo vira o mapa político dos territórios
 
-/** cor do castelo de cada canto quando é de OUTRO jogador (o seu é sempre azul) */
-const RIVAL_COLORS = ['red', 'yellow', 'purple', 'black'];
+/** cores dos OUTROS jogadores (o seu é sempre azul), na ordem dos assentos sem o seu · verde = azul recolorido (assets.js) */
+const RIVAL_PALETTE = ['red', 'yellow', 'purple', 'black', 'green'];
 /** castelo de outro jogador: meio apagado enquanto o canto está vago */
 class RivalCastle extends Building { draw(ctx) { this.drawImg(ctx, this.img, this.who ? 1 : .55); } }
 
@@ -3765,7 +3857,7 @@ class WorldScene {
   constructor(state, hooks) {
     this.state = state; this.hooks = hooks;
     this.slot = state.slot ?? 0;
-    setHomeSlot(this.slot);   // canto deste jogador (o terreno é o mesmo para os 4)
+    setHomeSlot(this.slot);   // reino deste jogador (o terreno é o mesmo para os 6)
     this.map = genWorld();
     this.width = this.map.W * TILE; this.height = this.map.H * TILE;
     this.pf = new Pathfinder(this.map);
@@ -3786,10 +3878,10 @@ class WorldScene {
       m.rect(x, y, x + 1, y, (xx, yy, i) => { m.block[i] = 1; });
     }
     m.rect(HOME.x, HOME.y, HOME.x + 4, HOME.y + 1, (x, y, i) => { m.block[i] = 1; });
-    // castelos dos outros 3 cantos (vagos até um jogador entrar)
+    // castelos dos outros 5 reinos (vagos até um jogador entrar)
     this.rivals = HOMES.map((h, k) => ({ slot: k, h })).filter(r => r.slot !== this.slot);
-    for (const r of this.rivals) {
-      r.color = RIVAL_COLORS[r.slot];
+    for (const [i, r] of this.rivals.entries()) {
+      r.color = RIVAL_PALETTE[i % RIVAL_PALETTE.length];
       r.b = this.add(new RivalCastle({ x: r.h.x, y: r.h.y, fw: 5, fh: 2, baseY: 246, team: r.color, img: A.buildings[r.color].Castle }));
       r.b.who = null;
       m.rect(r.h.x, r.h.y, r.h.x + 4, r.h.y + 1, (x, y, i) => { m.block[i] = 1; });
@@ -3814,7 +3906,7 @@ class WorldScene {
       m.rect(t.x, t.y, t.x + def.fw - 1, t.y + def.fh - 1, (xx, yy, k) => { m.block[k] = 1; });
       this.camps.push({ slot: 'T' + i, kind: 'tower', x: t.x, y: t.y, spot: -1, level: a.level, def, color: def.color, building: null, guards: [], deadUntil: 0, cool: 0, region: a.id });
     });
-    for (const a of this.areas) for (const kind of a.rival ? [] : ['camp', 'monster']) {
+    for (const a of this.areas) for (const kind of a.rival ? [] : [a.neutral]) {   // 1 por território: acampamento ou covil
       const def = campDef(a.level, kind);
       this.camps.push({ slot: (kind === 'camp' ? 'C' : 'D') + a.id, kind, x: 0, y: 0, spot: -1, level: a.level, def, color: def.color, building: null, guards: [], deadUntil: 0, cool: 0, region: a.id });
     }
@@ -3900,9 +3992,40 @@ class WorldScene {
   areaKnown(a) { return a.home || this.areaOwned(a) > 0; }
   areaVisible(a) { return a.edge || this.areaKnown(a) || a.near.some(i => this.areaOwned(this.areas[i]) > 0); }   // a faixa da borda é aberta para todos; névoa só no miolo
   /** jogadores do mesmo mapa: [{ slot, username, crest, kingdom }] (os cantos sem ninguém ficam vagos) */
+  /** cor de um assento (castelo, torres e tropas daquele jogador) */
+  seatColor(seat) { return this.rivals.find(r => r.slot === seat)?.color; }
   setRivals(list = []) { for (const r of this.rivals) r.b.who = list.find(p => p.slot === r.slot) ?? null; }
   pickRival(wx, wy) { return this.rivals.find(r => Math.abs(wx - r.b.x) < 170 && wy < r.b.y + 40 && wy > r.b.y - 240) ?? null; }
-  rivalName(r) { return r.b.who ? `${r.b.who.crest ?? '👤'} ${r.b.who.username}` : 'Canto vago'; }
+  /** poder do seu reino (recalcula 1x por segundo) */
+  get myPower() { const now = performance.now(); if (!this.powAt || now - this.powAt > 1000) { this.powAt = now; this._pow = this.state.power(); } return this._pow; }
+  /** placa de poder sobre um castelo: punho dourado + número em letras douradas · k = escala (vista estratégica) */
+  powerTag(ctx, x, y, p, border, k = 1) {
+    const txt = fmtPower(p), fs = 22 * k, ic = 48 * k, h = 34 * k;
+    ctx.font = `800 ${fs}px "Fredoka", system-ui, sans-serif`;
+    const tw = ctx.measureText(txt).width, w = ic * .45 + 10 * k + tw + 16 * k, x0 = x - w / 2 + ic * .2, y0 = y - h / 2;
+    const bg = ctx.createLinearGradient(0, y0, 0, y0 + h); bg.addColorStop(0, '#6a3c18'); bg.addColorStop(1, '#2a1408');
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 6 * k; ctx.shadowOffsetY = 3 * k;
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x0, y0, w, h, h / 2); ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = 3 * k; ctx.strokeStyle = '#1e0f06'; ctx.stroke();
+    ctx.lineWidth = 2 * k; ctx.strokeStyle = border; ctx.beginPath(); ctx.roundRect(x0 + 2.5 * k, y0 + 2.5 * k, w - 5 * k, h - 5 * k, h / 2 - 2.5 * k); ctx.stroke();
+    // rótulo "PODER" na borda de cima
+    ctx.font = `800 ${10 * k}px "Fredoka", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const lx = x0 + ic * .3 + (w - ic * .3) / 2, lw = ctx.measureText('PODER').width + 10 * k;
+    ctx.fillStyle = '#1e0f06'; ctx.beginPath(); ctx.roundRect(lx - lw / 2, y0 - 7 * k, lw, 13 * k, 6 * k); ctx.fill();
+    ctx.fillStyle = '#ffd24a'; ctx.fillText('PODER', lx, y0 - .5 * k);
+    // punho saindo pela esquerda
+    if (A.fx.power) ctx.drawImage(A.fx.power, x0 - ic * .42, y - ic / 2 - 1 * k, ic, ic);
+    // número dourado com contorno
+    ctx.font = `800 ${fs}px "Fredoka", system-ui, sans-serif`;
+    const tx = x0 + ic * .45 + 6 * k + tw / 2, ty = y + 2 * k;
+    const tg = ctx.createLinearGradient(0, ty - fs / 2, 0, ty + fs / 2); tg.addColorStop(0, '#fffbe0'); tg.addColorStop(.5, '#ffd24a'); tg.addColorStop(1, '#e8861a');
+    ctx.lineJoin = 'round'; ctx.lineWidth = 5 * k; ctx.strokeStyle = '#2b1206'; ctx.strokeText(txt, tx, ty);
+    ctx.fillStyle = tg; ctx.fillText(txt, tx, ty);
+    ctx.restore(); ctx.textBaseline = 'alphabetic';
+  }
+  rivalName(r) { return r.b.who ? `${r.b.who.crest ?? '👤'} ${r.b.who.username}` : 'Reino vago'; }
   /** direção do centro do mapa a partir do castelo (para a câmera abrir olhando para o mapa) */
   get toCenter() { return { x: this.home.x < this.width / 2 ? 1 : -1, y: this.home.y < this.height / 2 ? 1 : -1 }; }
   /** atualiza quem domina cada área: começa ou para a renda (state.areaCtl) */
@@ -3967,6 +4090,7 @@ class WorldScene {
       const post = { x: f.x + Math.cos(a) * r * (i % 2 ? 1 : -1) * 1.3, y: f.y + Math.sin(a) * r * .55 + 10 };
       if (!this.walkableAt(post.x, post.y)) { post.x = f.x + (Math.random() - .5) * 60; post.y = f.y + 10; }
       const u = this.add(new Unit(c.color, type, post.x, post.y, d.ulv));
+      if (d.ulv > 1) { const k = CAMP_LEVEL_MULT[d.ulv - 1] / LEVEL_MULT[d.ulv - 1], s = u.stats; s.hp = Math.round(s.hp * k); s.def = Math.round((s.def ?? 0) * k); if (s.dmg) s.dmg = Math.round(s.dmg * k * 10) / 10; if (s.heal) s.heal = Math.round(s.heal * k * 10) / 10; u.hp = u.maxHp = s.hp; }
       u.side = 'enemy'; u.camp = c; u.post = post; u.guardPose = type !== 'archer' && !UNITS[type].monster && Math.random() < .5;
       u.flip = post.x > f.x ? false : true;
       if (c.kind === 'boss') { u.post = { x: f.x, y: f.y + 30 }; u.x = u.post.x; u.y = u.post.y; u.hideBar = true; u.guardPose = false; u.flip = true; }
@@ -3992,7 +4116,7 @@ class WorldScene {
     return o;
   }
   /** cor das tropas que defendem c */
-  campColor(c) { return c.rivalTower && c.building === c.rivalTower ? RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red' : c.color; }
+  campColor(c) { return c.rivalTower && c.building === c.rivalTower ? this.seatColor(this.towerSeat[c.slot]) ?? 'red' : c.color; }
   /** recompensas de vitória: saque (entregue na volta), gemas na hora e XP do herói */
   winRewards(c, march, b) {
     if (march?.hero) {   // XP do herói (covil de monstros vale mais)
@@ -4120,7 +4244,7 @@ class WorldScene {
   /** torre de outro jogador: prédio na cor dele com a guarnição que ele mandou · dá para atacar e tomar */
   makeRivalTower(c) {
     if (c.rivalTower?.alive) return this.syncRivalGuards(c);
-    const color = RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red', d = c.def;
+    const color = this.seatColor(this.towerSeat[c.slot]) ?? 'red', d = c.def;
     const b = this.add(new Castle({ x: c.x, y: c.y, fw: d.fw, fh: d.fh, baseY: 226, team: color, img: A.buildings[color].Tower }, TOWER.ownHp(c.level), 60));
     b.camp = c; c.building = c.rivalTower = b; c.guards = []; c.awake = false;
     this.syncRivalGuards(c);
@@ -4129,7 +4253,7 @@ class WorldScene {
   syncRivalGuards(c) {
     const b = c.rivalTower; if (!b?.alive) return;
     if (!c.awake) { c.guards = []; return; }
-    const G = this.rivalGar[c.slot] ?? {}, want = G.n ?? {}, color = RIVAL_COLORS[this.towerSeat[c.slot]] ?? 'red', f = b.front;
+    const G = this.rivalGar[c.slot] ?? {}, want = G.n ?? {}, color = this.seatColor(this.towerSeat[c.slot]) ?? 'red', f = b.front;
     c.guards = c.guards.filter(u => u.alive);
     const have = {}; for (const u of c.guards) have[u.type] = (have[u.type] ?? 0) + 1;
     for (const t of new Set([...Object.keys(have), ...Object.keys(want)])) {
@@ -4217,7 +4341,7 @@ class WorldScene {
   }
   /** posições das marchas de outro jogador (chegam ~2x por segundo) */
   remoteSquads(seat, list) {
-    const color = RIVAL_COLORS[seat] ?? 'red', now = performance.now();
+    const color = this.seatColor(seat) ?? 'red', now = performance.now();
     for (const s of list) {
       const key = seat + ':' + s.id;
       let g = this.ghosts.get(key);
@@ -4467,6 +4591,11 @@ class WorldScene {
     this.hooks.battleEnd?.();
   }
   /** alguma tropa está andando (indo para a batalha ou voltando)? — som da marcha */
+  /** suas tropas (indo atacar o chefe) já estão no território dele, e ele ainda está de pé */
+  get bossBattle() {
+    return this.marches.some(m => m.phase === 'go' && m.camp?.kind === 'boss' && m.camp.building
+      && m.units.some(u => u.alive && this.areaAt(u.x, u.y)?.id === m.camp.region));
+  }
   get marching() { return this.marches.some(m => m.units.some(u => u.alive && u.moving)); }
   marchCenter(m) {
     const us = m.units.filter(u => u.alive);
@@ -5056,17 +5185,17 @@ class WorldScene {
           this.bossBar(ctx, u.x, top, u.hp, u.maxHp);
         } else if (!c.building) pill(ctx, `👑 ${c.def.name} volta em ${mmss(c.deadUntil - this.state.now)}`, p.x, p.y - 40, { size: 15, bg: 'rgba(43,29,19,.8)', border: '#ff4a5a' });
       } else if (c.rivalTower && c.building === c.rivalTower) {
-        const b = c.rivalTower, seat = this.towerSeat[c.slot], color = RIVAL_COLORS[seat], top = b.y - b.baseY + 10, g = Object.values(this.campGuardCounts(c)).reduce((s, n) => s + n, 0);
+        const b = c.rivalTower, seat = this.towerSeat[c.slot], color = this.seatColor(seat), top = b.y - b.baseY + 10, g = Object.values(this.campGuardCounts(c)).reduce((s, n) => s + n, 0);
         if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, 100, b.hp / b.maxHp);
         pill(ctx, `🏰 ${this.seatName(seat)}${g ? ` · 🛡 ${g}` : ''}`, b.x, top - 24, { size: 15, border: COLORS[color]?.color, bg: 'rgba(90,24,20,.9)' });
         const ls = this.lockedBy(c);
-        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[RIVAL_COLORS[ls]]?.color, bg: 'rgba(90,24,20,.9)' });
+        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[this.seatColor(ls)]?.color, bg: 'rgba(90,24,20,.9)' });
       } else if (c.building) {
         const b = c.building, top = b.y - b.baseY + 10;
         if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, Math.min(160, b.radius * 1.2), b.hp / b.maxHp);
         pill(ctx, c.kind === 'tower' ? `🏰 Torre Nv ${c.level}` : c.def.monster ? `💀 Nv ${c.level}` : `⚔ Nv ${c.level}`, b.x, top - 24, { size: 16, border: c.kind === 'tower' ? '#ffd84a' : campTint(c) });
         const ls = this.lockedBy(c);
-        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[RIVAL_COLORS[ls]]?.color, bg: 'rgba(90,24,20,.9)' });
+        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[this.seatColor(ls)]?.color, bg: 'rgba(90,24,20,.9)' });
       } else if (c.kind === 'tower') {
         const s = Math.max(0, Math.ceil(c.deadUntil - this.state.now));
         ctx.fillStyle = 'rgba(43,29,19,.35)'; ctx.beginPath(); ctx.ellipse(p.x, p.y - 10, 70, 22, 0, 0, 7); ctx.fill();
@@ -5076,10 +5205,14 @@ class WorldScene {
     for (const g of this.ghosts.values()) {
       const us = g.units.filter(u => u.alive); if (!us.length || this.fogged(us[0].x, us[0].y)) continue;
       const x = us.reduce((s, u) => s + u.x, 0) / us.length, y = Math.min(...us.map(u => u.y));
-      pill(ctx, `⚔ ${this.seatName(g.seat)}`, x, y - 120, { size: 14, border: COLORS[RIVAL_COLORS[g.seat]]?.color, bg: 'rgba(90,24,20,.85)' });
+      pill(ctx, `⚔ ${this.seatName(g.seat)}`, x, y - 120, { size: 14, border: COLORS[this.seatColor(g.seat)]?.color, bg: 'rgba(90,24,20,.85)' });
     }
     pill(ctx, 'Sua Vila', this.home.x, this.home.y - 262, { size: 18, border: '#4fb4ff', bg: 'rgba(29,79,143,.9)' });
-    for (const r of this.rivals) pill(ctx, this.rivalName(r), r.b.x, r.b.y - 262, r.b.who ? { size: 18, border: COLORS[r.color].color, bg: 'rgba(90,24,20,.9)' } : { size: 16, bg: 'rgba(43,29,19,.7)' });
+    this.powerTag(ctx, this.home.x, this.home.y - 318, this.myPower, '#4fb4ff', 1.5);
+    for (const r of this.rivals) {
+      pill(ctx, this.rivalName(r), r.b.x, r.b.y - 262, r.b.who ? { size: 18, border: COLORS[r.color].color, bg: 'rgba(90,24,20,.9)' } : { size: 16, bg: 'rgba(43,29,19,.7)' });
+      if (r.b.who?.power != null) this.powerTag(ctx, r.b.x, r.b.y - 318, r.b.who.power, COLORS[r.color].color, 1.5);
+    }
     this.drawAreaLabels(ctx, cam);
     this.drawAreaFlags(ctx, cam, t);
     this.drawFogLabels(ctx, cam);
@@ -5240,7 +5373,11 @@ class WorldScene {
     for (const s of this.sites) if (this.fog[s.region] <= .5) dot(s.b.x, s.b.y - 40, 7, s.id === 'sanctuary' ? '#c9a0ff' : '#ff7aa0');
     this.drawAreaFlags(ctx, cam, t);
     pill(ctx, '🏰 Sua Vila', this.home.x, this.home.y - 80 * z, { size: Math.round(15 * z), pad: 6 * z, bg: 'rgba(29,79,143,.95)', border: '#8fd0ff' });
-    for (const r of this.rivals) pill(ctx, this.rivalName(r), r.b.x, r.b.y - 80 * z, { size: Math.round(14 * z), pad: 6 * z, bg: r.b.who ? 'rgba(90,24,20,.92)' : 'rgba(43,29,19,.75)', border: r.b.who ? COLORS[r.color].color : null });
+    this.powerTag(ctx, this.home.x, this.home.y - 118 * z, this.myPower, '#8fd0ff', z * .8);
+    for (const r of this.rivals) {
+      pill(ctx, this.rivalName(r), r.b.x, r.b.y - 80 * z, { size: Math.round(14 * z), pad: 6 * z, bg: r.b.who ? 'rgba(90,24,20,.92)' : 'rgba(43,29,19,.75)', border: r.b.who ? COLORS[r.color].color : null });
+      if (r.b.who?.power != null) this.powerTag(ctx, r.b.x, r.b.y - 118 * z, r.b.who.power, COLORS[r.color].color, z * .8);
+    }
     for (const a of this.areas) {
       const x = a.cx * TILE, y = a.cy * TILE, fog = this.fog[a.id] > .5, own = this.areaOwned(a), ctl = this.areaControlled(a);
       pill(ctx, fog ? `☁ ${a.name}` : `${ctl ? '🏳 ' : ''}${a.name}`, x, y - 14 * z, { size: Math.round(15 * z), pad: 6 * z, bg: ctl ? 'rgba(29,79,143,.92)' : 'rgba(43,29,19,.85)', border: ctl ? '#8fd0ff' : null });
@@ -5253,7 +5390,7 @@ class WorldScene {
     g.save(); g.globalAlpha = .9; g.imageSmoothingEnabled = true; g.drawImage(this.areaLayer(), 0, 0, this.map.W * s, this.map.H * s); g.restore();
     for (const c of this.camps) {
       if (this.fog[c.region] > .5) continue;
-      if (c.kind === 'tower') { g.fillStyle = this.isOwnedTower(c) ? '#4fb4ff' : this.towerSeat[c.slot] != null ? COLORS[RIVAL_COLORS[this.towerSeat[c.slot]]].color : c.building ? '#e2533f' : '#6b5a4a'; g.fillRect(c.x * s, c.y * s, 2 * s, s * 1.5); }
+      if (c.kind === 'tower') { g.fillStyle = this.isOwnedTower(c) ? '#4fb4ff' : this.towerSeat[c.slot] != null ? COLORS[this.seatColor(this.towerSeat[c.slot])].color : c.building ? '#e2533f' : '#6b5a4a'; g.fillRect(c.x * s, c.y * s, 2 * s, s * 1.5); }
       else if (c.building) { g.fillStyle = campTint(c); g.fillRect(c.x * s, c.y * s, c.def.fw * s, c.def.fh * s); }
     }
     g.fillStyle = '#1d4f8f'; g.fillRect(HOME.x * s, HOME.y * s, 5 * s, 2 * s);
@@ -5375,8 +5512,9 @@ class Music {
     this.a = new Audio(MUSIC_SRC);
     this.a.loop = true;
     this.a.preload = 'auto';
+    this.k = 1;   // 1 = tocando normal · 0 = calada (a música do chefe tomou o lugar)
     this.a.volume = MUSIC_VOL * mix.musicGain;
-    mix.listeners.push(() => { this.a.volume = MUSIC_VOL * mix.musicGain; });
+    mix.listeners.push(() => { this.a.volume = MUSIC_VOL * mix.musicGain * this.k; });
     let saved = null;
     try { saved = localStorage.getItem(MUSIC_KEY); } catch {}
     this.on = saved !== '0';
@@ -5385,12 +5523,40 @@ class Music {
     addEventListener('keydown', start, { once: true });
     if (this.on) this.play();   // pode falhar sem gesto; o primeiro clique tenta de novo
   }
-  play() { this.a.play().catch(() => {}); }
+  play() { if (this.k > 0) this.a.play().catch(() => {}); }
+  /** troca de música: duck = true abaixa até sumir (e pausa); false volta devagar · ~1,5s */
+  duck(dt, duck) {
+    const k = Math.max(0, Math.min(1, this.k + (duck ? -dt : dt) / 1.5));
+    if (k === this.k) return;
+    this.k = k; this.a.volume = MUSIC_VOL * mix.musicGain * k;
+    if (k === 0) this.a.pause(); else if (this.on && this.a.paused) this.a.play().catch(() => {});
+  }
   toggle() {
     this.on = !this.on;
     try { localStorage.setItem(MUSIC_KEY, this.on ? '1' : '0'); } catch {}
     if (this.on) this.play(); else this.a.pause();
     return this.on;
+  }
+}
+
+/* ---------------- música do chefe ----------------
+   Tambores e trompa de guerra: entra quando suas tropas pisam no território do chefe e dura a batalha toda.
+   Volume base 50% (vezes o volume de música). Troca com a música normal em ~1,5s (uma some enquanto a outra entra). */
+const BOSS_SRC = 'assets/sfx/chefe.mp3';
+const BOSS_VOL = 0.5;
+class BossMusic {
+  constructor(music) {
+    this.music = music;
+    this.a = new Audio(BOSS_SRC); this.a.loop = true; this.a.preload = 'auto'; this.a.volume = 0;
+    this.k = 0;
+  }
+  update(dt, on) {
+    on = on && this.music.on;                     // música desligada nas Opções: não toca nenhuma
+    this.music.duck(dt, on);
+    const k = Math.max(0, Math.min(1, this.k + (on ? dt : -dt) / 1.5));
+    if (on && this.a.paused) { if (this.k === 0) this.a.currentTime = 0; this.a.play().catch(() => {}); }   // batalha nova: começa da trompa
+    this.k = k; this.a.volume = Math.min(1, BOSS_VOL * mix.musicGain * k);
+    if (k === 0 && !this.a.paused) this.a.pause();
   }
 }
 
@@ -5445,14 +5611,16 @@ class OneShot {
 }
 const HOVER_SRC = 'assets/sfx/hover.mp3';
 const DONE_SRC = 'assets/sfx/concluido.mp3';   // obra/melhoria concluída
-return { mix, TEST_MUTE, BattleSound, Music, ClickSound, AmbientLoop, SAW_SRC, CHOP_SRC, MINE_SRC, MARCH_SRC, OneShot, HOVER_SRC, DONE_SRC };
+const FORGE_SRC = 'assets/sfx/forjando.mp3';   // ferreiro martelando (janela da Ferraria aberta e forjando)
+const COINS_SRC = 'assets/sfx/moedas.mp3';     // compra no Mercado
+return { mix, TEST_MUTE, BattleSound, Music, BossMusic, ClickSound, AmbientLoop, SAW_SRC, CHOP_SRC, MINE_SRC, MARCH_SRC, OneShot, HOVER_SRC, DONE_SRC, FORGE_SRC, COINS_SRC };
 })();
 
 /* ===== ui.js ===== */
 __m['ui'] = (() => {
 // HUD em DOM com as peças de interface do Tiny Swords: recursos, painéis de prédio/acampamento,
 // loja de construção, melhorias de tropa (Nv 1–3), envio de marcha e minimapa do mundo.
-const { TOWER, EXPEDITIONS, EXP_MATS, QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag, maxLvOf, BOSS } = __m['config'];
+const { TOWER, EXPEDITIONS, EXP_MATS, QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT, BUILD_TIME, buildTimeOf, newBuildTime, SHOP_GROUPS, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag, maxLvOf, BOSS } = __m['config'];
 const { A } = __m['assets'];
 const { mix } = __m['sound'];
 
@@ -5665,6 +5833,12 @@ class HUD {
     }));
     // delegação: painel inferior, loja, melhorias, marcha, lista de marchas
     $('#panel').addEventListener('click', e => this.onPanelClick(e));
+    // X do painel: fecha já ao apertar (o "click" exige apertar e soltar no mesmo elemento; um redesenho do painel
+    // ou um leve arrasto no meio fazia o fechar falhar). Soltar depois em cima do mapa não faz nada (sem arrasto iniciado lá).
+    $('#panelModal').addEventListener('pointerdown', e => {
+      if (e.button > 0 || !e.target.closest('[data-close-panel]')) return;
+      e.preventDefault(); e.stopPropagation(); game.deselect();
+    }, true);
     $('#shopGrid').addEventListener('click', e => {
       const c = e.target.closest('[data-build]'); if (!c || c.classList.contains('is-off')) return;
       this.hide('#shop'); game.startPlacing(c.dataset.build);
@@ -5746,20 +5920,39 @@ class HUD {
   /* ---------------- loja ---------------- */
   openShop() {
     const st = this.g.state;
-    $('#shopGrid').innerHTML = SHOP_ORDER.map(type => {
-      const d = BUILDINGS[type], n = st.count(type), lim = st.limit(type);
-      const why = lim === 0 ? 'Exige Castelo Nv 2' : n >= lim ? `Limite ${n}/${lim}` : st.freeBuilders() <= 0 ? 'Construtores ocupados' : !st.canAfford(d.cost[0]) ? 'Faltam recursos' : '';
-      return `<button class="shop-card${why ? ' is-off' : ''}" data-build="${type}">
-        <span class="shop-card__img"><img src="${thumb(type)}" alt=""></span>
-        <b>${d.name}</b><small>${d.desc}</small>
-        <span class="shop-card__cost">${costHtml(d.cost[0], st)}</span>
-        <span class="shop-card__meta"><img src="${UIC('hourglass')}" alt="">${BUILD_TIME}s · ${n}/${lim}</span>
-        ${why ? `<em>${why}</em>` : ''}
+    const fmtT = s => s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60}s` : ''}` : `${s}s`;
+    const card = type => {
+      const d = BUILDINGS[type], n = st.count(type), lim = st.limit(type), full = lim > 0 && n >= lim;
+      const why = lim === 0 ? 'Exige Castelo Nv 2' : full ? 'Limite atingido' : st.freeBuilders() <= 0 ? 'Construtores ocupados' : !st.canAfford(d.cost[0]) ? 'Faltam recursos' : '';
+      const pips = lim > 0 && lim <= 8 ? Array.from({ length: lim }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') : '';
+      return `<button class="bcard${why ? ' is-off' : ''}${full ? ' is-full' : ''}" data-build="${type}" title="${d.desc}">
+        <span class="bcard__img"><img src="${thumb(type)}" alt=""></span>
+        <span class="bcard__body">
+          <span class="bcard__top"><b>${d.name}</b><span class="bcard__count" title="Construídos / limite no nível atual do castelo">${pips ? `<span class="bcard__pips">${pips}</span>` : ''}${n}/${lim}</span></span>
+          <small class="bcard__desc">${d.desc}</small>
+          <span class="bcard__foot">
+            <span class="bcard__cost">${costHtml(d.cost[0], st)}</span>
+            <span class="bcard__time"><img src="${UIC('hourglass')}" alt="">${full || lim === 0 ? '—' : fmtT(newBuildTime(type, n))}</span>
+          </span>
+        </span>
+        ${why ? `<em class="bcard__why${why === 'Faltam recursos' ? ' is-res' : ''}">${why}</em>` : ''}
       </button>`;
-    }).join('');
+    };
+    $('#shopGrid').innerHTML = SHOP_GROUPS.map(([title, sub, types]) => `
+      <section class="bgroup"><h3 class="bgroup__t">${title}<small>${sub}</small></h3>
+        <div class="bgroup__grid">${types.filter(t => BUILDINGS[t]).map(card).join('')}</div></section>`).join('')
+      + (SHOP_ORDER.filter(t => !SHOP_GROUPS.some(g => g[2].includes(t))).map(card).join('') || '');
     this.show('#shop');
   }
 
+  /** aviso ao entrar: qual raça já dá para jogar */
+  showRaces() {
+    const R = [['humanos', 'Humanos', true], ['elfos', 'Elfos', false], ['orcs', 'Orcs', false]];
+    $('#raceList').innerHTML = R.map(([id, name, ok]) => `<div class="race${ok ? ' is-ok' : ''}">
+        <img class="race__crest" src="assets/ui/badges/raca-${id}.png" alt="Brasão dos ${name}">
+        <b>${name}</b><span class="race__tag">${ok ? '✓ Disponível' : '🔨 Em construção'}</span></div>`).join('');
+    this.show('#races');
+  }
   /* ---------------- melhorias de unidade ---------------- */
   openUpgrades() { this.fillUpgrades(); this.show('#upgrades'); }
   fillUpgrades() {
@@ -5977,7 +6170,7 @@ class HUD {
       ${r.build ? '<p class="stip__ok">Em obra agora</p>' : max ? '<p class="stip__ok">✓ Nível máximo alcançado</p>' : `
         <div class="stip__need">
           <span class="${costOk ? 'ok' : 'bad'}">${costOk ? '✓' : '✕'} Custo: ${costHtml(cost, st)}</span>
-          <span class="ok">⏱ ${BUILD_TIME}s depois que o construtor chegar</span>
+          <span class="ok">⏱ ${buildTimeOf(r.type)}s depois que o construtor chegar</span>
           ${why && why !== 'Recursos insuficientes' ? `<span class="bad">✕ ${why}</span>` : ''}
         </div>
         ${hover ? '<p class="stip__hint">Clique no prédio para melhorar ou treinar.</p>' : why ? '' : '<p class="stip__go">👆 Clique em Melhorar para subir de nível</p>'}`}`;
@@ -6343,7 +6536,9 @@ class HUD {
     const c = r.craft;
     setText(q('[data-fgname]'), c ? `Forjando: ${RECIPES[c.id].name}` : 'Oficina parada');
     setText(q('[data-fgleft]'), c ? `falta ${Math.max(0, Math.ceil(c.end - st.now))}s · ${r.craftQ.length} na fila` : 'escolha o que produzir abaixo');
-    q('[data-fgbar]').style.width = c ? Math.min(100, (st.now - c.start) / (c.end - c.start) * 100) + '%' : '0%';
+    const pct = c ? Math.max(0, Math.min(100, (st.now - c.start) / (c.end - c.start) * 100)) : 0;
+    q('[data-fgbar]').style.width = pct + '%';
+    setText(q('[data-fgpct]'), c ? Math.floor(pct) + '%' : '');
     P.querySelector('.fg-now').classList.toggle('is-on', !!c);
     P.querySelectorAll('[data-fgstock]').forEach(e => setText(e, fmt(st.res[e.dataset.fgstock] ?? 0)));
     P.querySelectorAll('[data-fgneed]').forEach(e => { const [k, v] = e.dataset.fgneed.split(':'), n = st.res[k] ?? 0; e.classList.toggle('is-short', n < +v); setText(e.querySelector('small'), fmt(n)); });
@@ -6446,7 +6641,7 @@ class HUD {
       this.tipId = key;
       const r = W.rivals.find(x => x.slot === a.homeSlot), who = r?.b.who;
       this.skillTip.innerHTML = `<div class="stip__head"><span class="stip__thumb stip__thumb--badge"><img src="${badgeUrl(a)}" alt=""></span>
-          <div><b>${a.name}</b><small>Terra natal · canto de outro jogador</small></div></div>
+          <div><b>${a.name}</b><small>Terra natal de outro jogador</small></div></div>
         <div class="stip__stats">${this.infoRow('Dono', who ? `${who.crest ?? '👤'} <b>${who.username}</b>${who.kingdom ? ' · ' + who.kingdom : ''}` : 'Vago (ainda sem jogador)')}</div>
         <p class="stip__hint">🛡 Protegida: não dá para tomar as torres de uma terra natal</p>`;
     } else if (!a.rival && this.tipId !== key) {
@@ -6625,6 +6820,11 @@ class HUD {
   openMine(c) { this.panelKey = 'm' + c.slot; this.sel = { kind: 'm', c }; this.fillMine(); }
   openCamp(c) { this.panelKey = 'c' + c.slot; this.sel = { kind: 'c', c }; this.fillCamp(); }
   closePanel() { this.sel = null; this.panelKey = null; this.hide('#panelModal'); }
+  /** janela da Ferraria aberta e forjando algo agora (liga o som do ferreiro) */
+  forgeOpen() {
+    const s = this.sel, r = s?.kind === 'b' ? s.e?.rec : null;
+    return !!(r?.craft && BUILDINGS[r.type]?.forge && document.querySelector('#panelModal')?.classList.contains('show'));
+  }
 
   fillBuilding() {
     const { e } = this.sel, r = e.rec, d = BUILDINGS[r.type], st = this.g.state, lv = Math.max(1, r.level);
@@ -6645,8 +6845,8 @@ class HUD {
         </div>`;
     const craft = d.forge && r.level > 0 ? `
       <div class="fg-now">
-        <span class="fg-now__anvil"><img src="${QIC('anvil')}" alt=""></span>
-        <div class="fg-now__info"><b data-fgname>Oficina parada</b><small data-fgleft>escolha o que produzir abaixo</small><div class="fg-now__bar"><i data-fgbar></i></div></div>
+        <span class="fg-now__anvil"><img src="${QIC('anvil')}" alt=""><i class="fg-hammer">🔨</i><i class="fg-spark s1"></i><i class="fg-spark s2"></i><i class="fg-spark s3"></i></span>
+        <div class="fg-now__info"><b data-fgname>Oficina parada</b><small data-fgleft>escolha o que produzir abaixo</small><div class="fg-now__bar"><i data-fgbar></i><em data-fgpct></em></div></div>
         <div class="queue queue--craft" data-craftq></div>
       </div>
       <div class="fg-grid">${Object.entries(RECIPES).map(([id, rc]) => `
@@ -6843,7 +7043,7 @@ class HUD {
       if (by) {
         const n = +by.dataset.buy.split(':')[1], why = st.buyIron(b, n);
         if (why) this.notice(why, 'red');
-        else { const rc = by.getBoundingClientRect(); this.flyRes('iron', n * 10, rc.left + rc.width / 2, rc.top); this.notice(`+${n} ${RES_NAME.iron}`, 'gold'); }
+        else { this.g.coinSfx?.play(); const rc = by.getBoundingClientRect(); this.flyRes('iron', n * 10, rc.left + rc.width / 2, rc.top); this.notice(`+${n} ${RES_NAME.iron}`, 'gold'); }
       }
       const cc = el.closest('[data-cancelcraft]');
       if (cc) st.cancelCraft(b, +cc.dataset.cancelcraft);
@@ -6883,7 +7083,7 @@ class HUD {
         up.hidden = true; P.querySelector('[data-up-why]').textContent = 'Nível máximo';
       } else {
         up.classList.toggle('is-off', !!why);
-        const html = `<b>Melhorar → Nv ${r.level + 1}</b><small>${costHtml(d.cost[r.level], st)}<span class="t">⏱ ${BUILD_TIME}s</span></small>`;
+        const html = `<b>Melhorar → Nv ${r.level + 1}</b><small>${costHtml(d.cost[r.level], st)}<span class="t">⏱ ${buildTimeOf(r.type)}s</span></small>`;
         if (up.dataset.html !== html) { up.querySelector('[data-up-label]').innerHTML = html; up.dataset.html = html; }
         P.querySelector('[data-up-why]').textContent = why;
       }
@@ -7137,6 +7337,12 @@ class HUD {
     if (mode === 'world' && !(t - this.miniT < 1 / 15)) { this.miniT = t; this.drawMini(); }
   }
 
+  /** painel Exército logo abaixo da barra de recursos (a altura dela muda com a tela) */
+  placeTroops() {
+    const r = $('.hud-top .res')?.getBoundingClientRect(); if (!r) return;
+    const top = Math.round(r.bottom + 10);
+    if (top !== this.troopsTop) { this.troopsTop = top; document.documentElement.style.setProperty('--troops-top', top + 'px'); }
+  }
   /** quantitativo de tropas: na vila, em marcha e na fila de treino */
   updateTroops() {
     const st = this.g.state;
@@ -7147,10 +7353,13 @@ class HUD {
     setHidden($('#collectBadge'), !n); setText($('#collectBadge'), n);
 
     const key = MILITARY.map(t => [st.army[t], st.away[t] ?? 0, queued[t], st.unitLevel[t], st.garrisonTotal(t)].join(':')).join('|');
+    this.placeTroops();
     const list = $('#troopsList');
     if (list.dataset.k === key) return;
     list.dataset.k = key;
-    list.innerHTML = MILITARY.map(t => {
+    const have = MILITARY.filter(t => st.army[t] + (st.away[t] ?? 0) + queued[t] + st.garrisonTotal(t) > 0);   // só o que você tem
+    const empty = have.some(t => t !== 'hero') ? '' : `<div class="troops__empty"><img src="${UIC('swords')}" alt=""><b>Ainda sem tropas</b><small>Treine soldados no Quartel</small></div>`;   // o herói sozinho não conta
+    list.innerHTML = empty + have.map(t => {
       const home = st.army[t], away = st.away[t] ?? 0, q = queued[t], lv = st.unitLevel[t], g = st.garrisonTotal(t);
       const extra = [away ? `${away} em marcha` : '', g ? `${g} nas torres` : '', q ? `${q} na fila` : ''].filter(Boolean).join(' · ');
       const pips = [1, 2, 3].map(i => `<i class="pip${i <= lv ? ' on' : ''}"></i>`).join('');
@@ -7308,10 +7517,19 @@ class Online {
     await this.fetchRivals();
     return this.world;
   }
-  /** os outros jogadores do mesmo mapa: [{ slot, username, crest, kingdom }] */
+  /** grava o poder do seu reino no perfil (os rivais leem a cada minuto) · só quando muda mais de 1% */
+  async publishPower(p) {
+    if (this.mode !== 'online' || !this.user || this.noPower) return;
+    if (this.sentPower && Math.abs(p - this.sentPower) <= this.sentPower * .01) return;
+    const { error } = await this.client.from('profiles').update({ power: p }).eq('id', this.user.id);
+    if (error) { if (/power/.test(error.message)) this.noPower = true; return; }   // coluna ainda não existe no banco
+    this.sentPower = p;
+  }
+  /** os outros jogadores do mesmo mapa: [{ slot, username, crest, kingdom, power }] */
   async fetchRivals() {
     if (this.mode !== 'online' || !this.world) return null;
-    const { data, error } = await this.client.from('world_players').select('slot, user_id, profiles(username, crest, kingdom)').eq('world_id', this.world.id);
+    let { data, error } = await this.client.from('world_players').select('slot, user_id, profiles(username, crest, kingdom, power)').eq('world_id', this.world.id);
+    if (error) ({ data, error } = await this.client.from('world_players').select('slot, user_id, profiles(username, crest, kingdom)').eq('world_id', this.world.id));   // sem o poder-do-reino.sql
     if (error) return null;
     this.rivals = data.filter(r => r.user_id !== this.user.id).map(r => ({ slot: r.slot, ...(r.profiles ?? {}) }));
     return this.rivals;
@@ -7558,7 +7776,7 @@ const { Camera, Renderer } = __m['render'];
 const { HUD, levelInfo } = __m['ui'];
 const { Online } = __m['online'];
 const { AuthUI } = __m['auth'];
-const { BattleSound, Music, ClickSound, AmbientLoop, SAW_SRC, CHOP_SRC, MINE_SRC, MARCH_SRC, OneShot, HOVER_SRC, DONE_SRC } = __m['sound'];
+const { BattleSound, Music, BossMusic, ClickSound, AmbientLoop, SAW_SRC, CHOP_SRC, MINE_SRC, MARCH_SRC, OneShot, HOVER_SRC, DONE_SRC, FORGE_SRC, COINS_SRC } = __m['sound'];
 const { BUILDINGS, UNITS, SKILLS, RTS_ENABLED, TILE, RES_NAME, MYTHIC, MISSIONS } = __m['config'];
 
 const $ = s => document.querySelector(s);
@@ -7680,6 +7898,8 @@ function frame(now) {
   game.saw.update(dt, inVillage && B.some(b => b.build && !b.build.wait));
   game.chop.update(dt, inVillage && B.some(b => b.type === 'lumber' && b.level > 0));
   game.mine.update(dt, inVillage && B.some(b => b.type === 'mine' && b.level > 0));
+  game.forgeSfx?.update(dt, !!game.hud?.forgeOpen());
+  game.bossMusic?.update(dt, !!game.world?.bossBattle);
   game.marchSfx.update(dt, !inVillage && game.world.marching && !game.sound.fighting);   // só andando, não lutando
   game.cam.update(dt);
   const d0 = performance.now();
@@ -7687,7 +7907,7 @@ function frame(now) {
   perfMeter(now, performance.now() - d0);
   game.hud.update(game.t);
   if ((saveT += dt) > 3) { saveT = 0; game.state.save(); }
-  if (game.online?.mode === 'online' && (cloudT += dt) > 60) { cloudT = 0; game.online.pushSave(localStorage.getItem('reino.vila.v1')).catch(() => {}); game.online.fetchRivals().then(l => l && game.world.setRivals(l)).catch(() => {}); }   // nuvem a cada minuto
+  if (game.online?.mode === 'online' && (cloudT += dt) > 60) { cloudT = 0; game.online.pushSave(localStorage.getItem('reino.vila.v1')).catch(() => {}); game.online.fetchRivals().then(l => l && game.world.setRivals(l)).catch(() => {}); game.online.publishPower(game.state.power()).catch(() => {}); }   // nuvem a cada minuto
   requestAnimationFrame(frame);
 }
 
@@ -7859,7 +8079,7 @@ function click(w, mouse, shift = false) {
     if (fog) { game.hud.notice(`☁ ${fog.area.name}: capture uma torre numa área vizinha para revelar`, 'red', 3500); return; }
     if (W.pickHome(w.x, w.y)) { game.toggleMode(); return; }
     const rv = W.pickRival(w.x, w.y);
-    if (rv) { game.hud.notice(rv.b.who ? `👑 ${rv.b.who.kingdom ?? 'Reino'} de ${rv.b.who.username}: terra natal protegida · ataques entre jogadores chegam na próxima fase` : '🏳 Canto vago: outro jogador vai começar aqui', 'gold', 4500); return; }
+    if (rv) { game.hud.notice(rv.b.who ? `👑 ${rv.b.who.kingdom ?? 'Reino'} de ${rv.b.who.username}: terra natal protegida · ataques entre jogadores chegam na próxima fase` : '🏳 Reino vago: outro jogador vai começar aqui', 'gold', 4500); return; }
     game.deselect();
   }
 }
@@ -7884,6 +8104,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     game.t = 0;
     game.sound = new BattleSound();
     game.music = new Music();
+    game.bossMusic = new BossMusic(game.music);   // tropas no território do chefe: troca a música
     game.click = new ClickSound();
     game.saw = new AmbientLoop(SAW_SRC, 0.10);    // obra em andamento
     game.chop = new AmbientLoop(CHOP_SRC, 0.0425); // lenhador da Serraria (5% − 15%)
@@ -7891,6 +8112,8 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     game.marchSfx = new AmbientLoop(MARCH_SRC, 0.05); // tropas andando no mundo
     game.hoverSfx = new OneShot(HOVER_SRC, 0.12);  // abrir o popup de uma habilidade
     game.doneSfx = new OneShot(DONE_SRC, 0.195);  // construção ou melhoria concluída (15% + 30%)
+    game.forgeSfx = new AmbientLoop(FORGE_SRC, 0.5); // Ferraria forjando, só com a janela dela aberta (50%)
+    game.coinSfx = new OneShot(COINS_SRC, 0.5);      // comprou algo no Mercado (50%)
     game.state = new GameState((t, p) => game.onState(t, p));
     if (seat) game.state.changeSlot(seat.seat);
     game.state.shared = await game.online.fetchWorldState().catch(() => null);   // torres e acampamentos do mapa (iguais para todos)
@@ -7908,6 +8131,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     game.village = new VillageScene(game.state, hooks('village'));
     game.world = new WorldScene(game.state, hooks('world'));
     game.world.setRivals(game.online.rivals);
+    game.online.publishPower?.(game.state.power()).catch(() => {});
     game.world.net = game.online.joinChannel({
       squads: (s, list) => game.world.remoteSquads(s, list),
       tower: (slot, s) => game.world.remoteTower(slot, s),
@@ -7933,7 +8157,9 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     $('#btnAccount').addEventListener('click', () => { game.auth.renderAccount(); game.hud.show('#settings'); });
     $('#loading').classList.add('done');
     const off = game.state.offline;
-    if (game.state.worldReset) setTimeout(() => game.hud.notice('🗺 Mapa novo para 4 jogadores: seu castelo fica num dos cantos e a borda do mapa é aberta para todos. O progresso do mundo recomeçou (vila, tropas e heróis continuam)', 'gold', 9000), 3200);
+    if (game.state.worldReset) setTimeout(() => game.hud.notice('🗺 Mapa novo para 6 reinos: territórios menores, com menos torres e um inimigo neutro em cada. O progresso do mundo recomeçou (vila, tropas e heróis continuam)', 'gold', 9000), 3200);
+    // raças: só Humanos por enquanto · o aviso aparece só na primeira vez que o jogador entra no reino
+    if (!localStorage.getItem('reino.racas.v1')) { try { localStorage.setItem('reino.racas.v1', '1'); } catch {} setTimeout(() => game.hud.showRaces(), 400); }
     setTimeout(() => game.hud.notice(off > 60 ? `Bem-vindo de volta! A vila produziu por ${Math.round(off / 60)} min` : 'Bem-vindo à sua vila! Toque nos prédios', 'gold'), 600);
     requestAnimationFrame(t => { last = t; frame(t); });
   } catch (err) {

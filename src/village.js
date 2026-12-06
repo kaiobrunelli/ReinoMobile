@@ -226,6 +226,10 @@ class VBuilding extends Building {
       this.drawBody(ctx);
       ctx.restore();
       this.drawScaffold(ctx, k);
+    } else if (this.def.obra && A.art[this.rec.type + 'Obra']) {
+      // castelo sendo melhorado: no lugar dele, a arte do andaime (base alinhada com a do castelo)
+      const img = A.art[this.rec.type + 'Obra'], b0 = this.baseY;
+      this.baseY = Math.round(img.height * .94); this.drawImg(ctx, img); this.baseY = b0;
     } else {
       this.drawBody(ctx);
       this.drawScaffold(ctx, 1 - k * .3);

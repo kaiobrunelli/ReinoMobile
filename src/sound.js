@@ -74,8 +74,9 @@ export class Music {
     this.a = new Audio(MUSIC_SRC);
     this.a.loop = true;
     this.a.preload = 'auto';
+    this.k = 1;   // 1 = tocando normal · 0 = calada (a música do chefe tomou o lugar)
     this.a.volume = MUSIC_VOL * mix.musicGain;
-    mix.listeners.push(() => { this.a.volume = MUSIC_VOL * mix.musicGain; });
+    mix.listeners.push(() => { this.a.volume = MUSIC_VOL * mix.musicGain * this.k; });
     let saved = null;
     try { saved = localStorage.getItem(MUSIC_KEY); } catch {}
     this.on = saved !== '0';
@@ -84,12 +85,40 @@ export class Music {
     addEventListener('keydown', start, { once: true });
     if (this.on) this.play();   // pode falhar sem gesto; o primeiro clique tenta de novo
   }
-  play() { this.a.play().catch(() => {}); }
+  play() { if (this.k > 0) this.a.play().catch(() => {}); }
+  /** troca de música: duck = true abaixa até sumir (e pausa); false volta devagar · ~1,5s */
+  duck(dt, duck) {
+    const k = Math.max(0, Math.min(1, this.k + (duck ? -dt : dt) / 1.5));
+    if (k === this.k) return;
+    this.k = k; this.a.volume = MUSIC_VOL * mix.musicGain * k;
+    if (k === 0) this.a.pause(); else if (this.on && this.a.paused) this.a.play().catch(() => {});
+  }
   toggle() {
     this.on = !this.on;
     try { localStorage.setItem(MUSIC_KEY, this.on ? '1' : '0'); } catch {}
     if (this.on) this.play(); else this.a.pause();
     return this.on;
+  }
+}
+
+/* ---------------- música do chefe ----------------
+   Tambores e trompa de guerra: entra quando suas tropas pisam no território do chefe e dura a batalha toda.
+   Volume base 50% (vezes o volume de música). Troca com a música normal em ~1,5s (uma some enquanto a outra entra). */
+const BOSS_SRC = 'assets/sfx/chefe.mp3';
+const BOSS_VOL = 0.5;
+export class BossMusic {
+  constructor(music) {
+    this.music = music;
+    this.a = new Audio(BOSS_SRC); this.a.loop = true; this.a.preload = 'auto'; this.a.volume = 0;
+    this.k = 0;
+  }
+  update(dt, on) {
+    on = on && this.music.on;                     // música desligada nas Opções: não toca nenhuma
+    this.music.duck(dt, on);
+    const k = Math.max(0, Math.min(1, this.k + (on ? dt : -dt) / 1.5));
+    if (on && this.a.paused) { if (this.k === 0) this.a.currentTime = 0; this.a.play().catch(() => {}); }   // batalha nova: começa da trompa
+    this.k = k; this.a.volume = Math.min(1, BOSS_VOL * mix.musicGain * k);
+    if (k === 0 && !this.a.paused) this.a.pause();
   }
 }
 
@@ -144,3 +173,5 @@ export class OneShot {
 }
 export const HOVER_SRC = 'assets/sfx/hover.mp3';
 export const DONE_SRC = 'assets/sfx/concluido.mp3';   // obra/melhoria concluída
+export const FORGE_SRC = 'assets/sfx/forjando.mp3';   // ferreiro martelando (janela da Ferraria aberta e forjando)
+export const COINS_SRC = 'assets/sfx/moedas.mp3';     // compra no Mercado

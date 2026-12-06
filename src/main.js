@@ -8,7 +8,7 @@ import { Camera, Renderer } from './render.js';
 import { HUD, levelInfo } from './ui.js';
 import { Online } from './online.js';
 import { AuthUI } from './auth.js';
-import { BattleSound, Music, ClickSound, AmbientLoop, SAW_SRC, CHOP_SRC, MINE_SRC, MARCH_SRC, OneShot, HOVER_SRC, DONE_SRC } from './sound.js';
+import { BattleSound, Music, BossMusic, ClickSound, AmbientLoop, SAW_SRC, CHOP_SRC, MINE_SRC, MARCH_SRC, OneShot, HOVER_SRC, DONE_SRC, FORGE_SRC, COINS_SRC } from './sound.js';
 import { BUILDINGS, UNITS, SKILLS, RTS_ENABLED, TILE, RES_NAME, MYTHIC, MISSIONS } from './config.js';
 
 const $ = s => document.querySelector(s);
@@ -130,6 +130,8 @@ function frame(now) {
   game.saw.update(dt, inVillage && B.some(b => b.build && !b.build.wait));
   game.chop.update(dt, inVillage && B.some(b => b.type === 'lumber' && b.level > 0));
   game.mine.update(dt, inVillage && B.some(b => b.type === 'mine' && b.level > 0));
+  game.forgeSfx?.update(dt, !!game.hud?.forgeOpen());
+  game.bossMusic?.update(dt, !!game.world?.bossBattle);
   game.marchSfx.update(dt, !inVillage && game.world.marching && !game.sound.fighting);   // só andando, não lutando
   game.cam.update(dt);
   const d0 = performance.now();
@@ -137,7 +139,7 @@ function frame(now) {
   perfMeter(now, performance.now() - d0);
   game.hud.update(game.t);
   if ((saveT += dt) > 3) { saveT = 0; game.state.save(); }
-  if (game.online?.mode === 'online' && (cloudT += dt) > 60) { cloudT = 0; game.online.pushSave(localStorage.getItem('reino.vila.v1')).catch(() => {}); game.online.fetchRivals().then(l => l && game.world.setRivals(l)).catch(() => {}); }   // nuvem a cada minuto
+  if (game.online?.mode === 'online' && (cloudT += dt) > 60) { cloudT = 0; game.online.pushSave(localStorage.getItem('reino.vila.v1')).catch(() => {}); game.online.fetchRivals().then(l => l && game.world.setRivals(l)).catch(() => {}); game.online.publishPower(game.state.power()).catch(() => {}); }   // nuvem a cada minuto
   requestAnimationFrame(frame);
 }
 
@@ -309,7 +311,7 @@ function click(w, mouse, shift = false) {
     if (fog) { game.hud.notice(`☁ ${fog.area.name}: capture uma torre numa área vizinha para revelar`, 'red', 3500); return; }
     if (W.pickHome(w.x, w.y)) { game.toggleMode(); return; }
     const rv = W.pickRival(w.x, w.y);
-    if (rv) { game.hud.notice(rv.b.who ? `👑 ${rv.b.who.kingdom ?? 'Reino'} de ${rv.b.who.username}: terra natal protegida · ataques entre jogadores chegam na próxima fase` : '🏳 Canto vago: outro jogador vai começar aqui', 'gold', 4500); return; }
+    if (rv) { game.hud.notice(rv.b.who ? `👑 ${rv.b.who.kingdom ?? 'Reino'} de ${rv.b.who.username}: terra natal protegida · ataques entre jogadores chegam na próxima fase` : '🏳 Reino vago: outro jogador vai começar aqui', 'gold', 4500); return; }
     game.deselect();
   }
 }
@@ -334,6 +336,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     game.t = 0;
     game.sound = new BattleSound();
     game.music = new Music();
+    game.bossMusic = new BossMusic(game.music);   // tropas no território do chefe: troca a música
     game.click = new ClickSound();
     game.saw = new AmbientLoop(SAW_SRC, 0.10);    // obra em andamento
     game.chop = new AmbientLoop(CHOP_SRC, 0.0425); // lenhador da Serraria (5% − 15%)
@@ -341,6 +344,8 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     game.marchSfx = new AmbientLoop(MARCH_SRC, 0.05); // tropas andando no mundo
     game.hoverSfx = new OneShot(HOVER_SRC, 0.12);  // abrir o popup de uma habilidade
     game.doneSfx = new OneShot(DONE_SRC, 0.195);  // construção ou melhoria concluída (15% + 30%)
+    game.forgeSfx = new AmbientLoop(FORGE_SRC, 0.5); // Ferraria forjando, só com a janela dela aberta (50%)
+    game.coinSfx = new OneShot(COINS_SRC, 0.5);      // comprou algo no Mercado (50%)
     game.state = new GameState((t, p) => game.onState(t, p));
     if (seat) game.state.changeSlot(seat.seat);
     game.state.shared = await game.online.fetchWorldState().catch(() => null);   // torres e acampamentos do mapa (iguais para todos)
@@ -358,6 +363,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     game.village = new VillageScene(game.state, hooks('village'));
     game.world = new WorldScene(game.state, hooks('world'));
     game.world.setRivals(game.online.rivals);
+    game.online.publishPower?.(game.state.power()).catch(() => {});
     game.world.net = game.online.joinChannel({
       squads: (s, list) => game.world.remoteSquads(s, list),
       tower: (slot, s) => game.world.remoteTower(slot, s),
@@ -383,7 +389,9 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     $('#btnAccount').addEventListener('click', () => { game.auth.renderAccount(); game.hud.show('#settings'); });
     $('#loading').classList.add('done');
     const off = game.state.offline;
-    if (game.state.worldReset) setTimeout(() => game.hud.notice('🗺 Mapa novo para 4 jogadores: seu castelo fica num dos cantos e a borda do mapa é aberta para todos. O progresso do mundo recomeçou (vila, tropas e heróis continuam)', 'gold', 9000), 3200);
+    if (game.state.worldReset) setTimeout(() => game.hud.notice('🗺 Mapa novo para 6 reinos: territórios menores, com menos torres e um inimigo neutro em cada. O progresso do mundo recomeçou (vila, tropas e heróis continuam)', 'gold', 9000), 3200);
+    // raças: só Humanos por enquanto · o aviso aparece só na primeira vez que o jogador entra no reino
+    if (!localStorage.getItem('reino.racas.v1')) { try { localStorage.setItem('reino.racas.v1', '1'); } catch {} setTimeout(() => game.hud.showRaces(), 400); }
     setTimeout(() => game.hud.notice(off > 60 ? `Bem-vindo de volta! A vila produziu por ${Math.round(off / 60)} min` : 'Bem-vindo à sua vila! Toque nos prédios', 'gold'), 600);
     requestAnimationFrame(t => { last = t; frame(t); });
   } catch (err) {

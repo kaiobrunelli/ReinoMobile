@@ -1,7 +1,7 @@
 // Estado persistente do jogador e todas as regras de economia:
 // obras com tempo, produção dos geradores, fila de treino, melhorias de unidade e salvamento.
 import { MISSIONS, DAILY, EXPEDITIONS, EXP_RARITY, EXP_MATS } from './config.js';
-import { BUILDINGS, UNITS, MILITARY, START, AREA, WORLD_VERSION, RECIPES, recipeCost, IRON_PRICE, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNIT_UPGRADE_COST, SKILLS, skillBonus, MYTHIC, MYTHIC_DROP, socketsOf, buildPerks, trainTimeOf, queueMaxOf, CRAFT_QUEUE, RAID, HERO, HERO_TALENTS, talentPerks, mergePerks, unitStats, afterDefense, HERO_STATS, GEAR, ASCEND, HERO_SKILLS, SANCTUARY, DUNGEON, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, STABLE_XP, MYTH_DISCOUNT, VILLAGE_MAP, VILLAGE_SHIFT, maxLvOf, buildersAt } from './config.js';
+import { BUILDINGS, UNITS, MILITARY, START, AREA, WORLD_VERSION, RECIPES, recipeCost, IRON_PRICE, BUILD_TIME, buildTimeOf, newBuildTime, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNIT_UPGRADE_COST, SKILLS, skillBonus, MYTHIC, MYTHIC_DROP, socketsOf, buildPerks, trainTimeOf, queueMaxOf, CRAFT_QUEUE, RAID, HERO, HERO_TALENTS, talentPerks, mergePerks, unitStats, afterDefense, HERO_STATS, GEAR, ASCEND, HERO_SKILLS, SANCTUARY, DUNGEON, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, STABLE_XP, MYTH_DISCOUNT, VILLAGE_MAP, VILLAGE_SHIFT, maxLvOf, buildersAt } from './config.js';
 
 const SAVE_KEY = 'reino.vila.v1';
 /** "herói nenhum": só para as telas não quebrarem antes do primeiro recrutamento */
@@ -17,7 +17,7 @@ export class GameState {
   }
 
   reset() {
-    this.slot = 0;   // canto do mapa de 4 jogadores (0 noroeste · 1 nordeste · 2 sudoeste · 3 sudeste)
+    this.slot = 0;   // reino no mapa de 6 (0 noroeste · 1 nordeste · 2 sudoeste · 3 sudeste · 4 norte · 5 sul)
     this.now = 0;
     this.nextId = 1;
     this.res = { ...START.res };
@@ -89,6 +89,20 @@ export class GameState {
   /** bônus para os atributos do herói h (árvore + prédios + o crescimento dele) */
   heroBonus(h = this.hero, B = this.bonus()) { return { ...B, perk: mergePerks(B.perk, { hero: this.heroGrowth(h) }) }; }
   /** atributos do herói h: base do catálogo + bônus (B pode vir com talentos da marcha) */
+  /** poder do reino (placa no Mundo): tropas pesam mais; recursos e tecnologia contam um pouco mesmo sem exército */
+  power() {
+    const f = u => u.hp * (1 + (u.def ?? 0) / 20) + (u.dmg ?? u.heal ?? 0) * 6;   // mesma régua do "Sua força" da marcha
+    const n = {}, add = o => { for (const [t, k] of Object.entries(o ?? {})) if (t !== 'hero' && UNITS[t] && k > 0) n[t] = (n[t] ?? 0) + k; };
+    add(this.army); add(this.away); for (const g of Object.values(this.garrison)) add(g);
+    let troops = 0;
+    for (const [t, k] of Object.entries(n)) troops += k * f(unitStats(t, this.unitLevel[t] ?? 1));
+    for (const h of this.heroes) { try { troops += f(this.heroStats(h)); } catch {} }
+    const r = this.res, res = ((r.gold ?? 0) + (r.wood ?? 0) + (r.meat ?? 0)) / 25 + ((r.plank ?? 0) + (r.iron ?? 0)) * 2 + (r.steel ?? 0) * 6 + (r.crystal ?? 0) * 3 + (r.arcane ?? 0) * 8;
+    const tech = Object.values(this.unitLevel).reduce((s, l) => s + (l - 1) * 150, 0)              // melhorias de tropa
+      + Object.values(this.skills).reduce((s, l) => s + l * 60, 0)                                   // árvore de habilidades
+      + this.buildings.reduce((s, b) => s + b.level * (b.type === 'castle' ? 250 : 40), 0);         // prédios (castelo vale mais)
+    return Math.round(troops + res + tech);
+  }
   heroStats(h = this.hero, B = this.heroBonus(h)) {
     const D = this.heroDef(h);
     const s = unitStats('hero', 1, B, { ...UNITS.hero, ...D.base, role: D.role, hit: D.look.hit, heal: D.base.heal, dmg: D.base.dmg || undefined });
@@ -481,8 +495,9 @@ export class GameState {
     if (this.freeBuilders() <= 0) return 'Todos os construtores estão ocupados';
     if (!this.canAfford(def.cost[0])) return 'Recursos insuficientes';
     this.pay(def.cost[0]);
+    const n = this.count(type);   // quantas já existem: a próxima pode demorar mais (fazendas)
     const b = this.makeBuilding(type, tx, ty, 0);
-    b.build = { wait: true, to: 1 };   // o tempo só começa quando o construtor chegar (startBuild)
+    b.build = { wait: true, to: 1, nth: n };   // o tempo só começa quando o construtor chegar (startBuild)
     this.buildings.push(b);
     this.emit('build', b);
     return '';
@@ -507,7 +522,8 @@ export class GameState {
   /** o construtor chegou na obra: começa a contar o tempo */
   startBuild(b) {
     if (!b.build?.wait) return;
-    b.build = { start: this.now, end: this.now + BUILD_TIME, to: b.build.to };
+    const t = b.build.to === 1 && b.build.nth != null ? newBuildTime(b.type, b.build.nth) : buildTimeOf(b.type);
+    b.build = { start: this.now, end: this.now + t, to: b.build.to };
     this.emit('buildStart', b);
   }
   /** recolhe o que o gerador acumulou */
@@ -749,7 +765,7 @@ export class GameState {
     // mundo novo (territórios): o progresso do mundo antigo recomeça · a vila, tropas e heróis continuam
     if (data.world !== WORLD_VERSION) {
       for (const g of Object.values(this.garrison)) for (const [t, n] of Object.entries(g)) if (t !== 'hero') data.army[t] = (data.army?.[t] ?? 0) + n;
-      Object.assign(this, { camps: {}, towers: {}, areaCtl: {}, garrison: {}, crystals: {}, nextRaid: null });
+      Object.assign(this, { camps: {}, towers: {}, areaCtl: {}, garrison: {}, crystals: {}, nextRaid: null, bossDead: {} });
       this.worldReset = true;
     }
     // contra-ataque não chega logo ao abrir o jogo

@@ -122,10 +122,19 @@ export class Online {
     await this.fetchRivals();
     return this.world;
   }
-  /** os outros jogadores do mesmo mapa: [{ slot, username, crest, kingdom }] */
+  /** grava o poder do seu reino no perfil (os rivais leem a cada minuto) · só quando muda mais de 1% */
+  async publishPower(p) {
+    if (this.mode !== 'online' || !this.user || this.noPower) return;
+    if (this.sentPower && Math.abs(p - this.sentPower) <= this.sentPower * .01) return;
+    const { error } = await this.client.from('profiles').update({ power: p }).eq('id', this.user.id);
+    if (error) { if (/power/.test(error.message)) this.noPower = true; return; }   // coluna ainda não existe no banco
+    this.sentPower = p;
+  }
+  /** os outros jogadores do mesmo mapa: [{ slot, username, crest, kingdom, power }] */
   async fetchRivals() {
     if (this.mode !== 'online' || !this.world) return null;
-    const { data, error } = await this.client.from('world_players').select('slot, user_id, profiles(username, crest, kingdom)').eq('world_id', this.world.id);
+    let { data, error } = await this.client.from('world_players').select('slot, user_id, profiles(username, crest, kingdom, power)').eq('world_id', this.world.id);
+    if (error) ({ data, error } = await this.client.from('world_players').select('slot, user_id, profiles(username, crest, kingdom)').eq('world_id', this.world.id));   // sem o poder-do-reino.sql
     if (error) return null;
     this.rivals = data.filter(r => r.user_id !== this.user.id).map(r => ({ slot: r.slot, ...(r.profiles ?? {}) }));
     return this.rivals;

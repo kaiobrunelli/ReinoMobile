@@ -1,7 +1,7 @@
 // HUD em DOM com as peças de interface do Tiny Swords: recursos, painéis de prédio/acampamento,
 // loja de construção, melhorias de tropa (Nv 1–3), envio de marcha e minimapa do mundo.
 import { TOWER, EXPEDITIONS, EXP_MATS, QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT,
-  BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag, maxLvOf, BOSS } from './config.js';
+  BUILD_TIME, buildTimeOf, newBuildTime, SHOP_GROUPS, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag, maxLvOf, BOSS } from './config.js';
 import { A } from './assets.js';
 import { mix } from './sound.js';
 
@@ -214,6 +214,12 @@ export class HUD {
     }));
     // delegação: painel inferior, loja, melhorias, marcha, lista de marchas
     $('#panel').addEventListener('click', e => this.onPanelClick(e));
+    // X do painel: fecha já ao apertar (o "click" exige apertar e soltar no mesmo elemento; um redesenho do painel
+    // ou um leve arrasto no meio fazia o fechar falhar). Soltar depois em cima do mapa não faz nada (sem arrasto iniciado lá).
+    $('#panelModal').addEventListener('pointerdown', e => {
+      if (e.button > 0 || !e.target.closest('[data-close-panel]')) return;
+      e.preventDefault(); e.stopPropagation(); game.deselect();
+    }, true);
     $('#shopGrid').addEventListener('click', e => {
       const c = e.target.closest('[data-build]'); if (!c || c.classList.contains('is-off')) return;
       this.hide('#shop'); game.startPlacing(c.dataset.build);
@@ -295,20 +301,39 @@ export class HUD {
   /* ---------------- loja ---------------- */
   openShop() {
     const st = this.g.state;
-    $('#shopGrid').innerHTML = SHOP_ORDER.map(type => {
-      const d = BUILDINGS[type], n = st.count(type), lim = st.limit(type);
-      const why = lim === 0 ? 'Exige Castelo Nv 2' : n >= lim ? `Limite ${n}/${lim}` : st.freeBuilders() <= 0 ? 'Construtores ocupados' : !st.canAfford(d.cost[0]) ? 'Faltam recursos' : '';
-      return `<button class="shop-card${why ? ' is-off' : ''}" data-build="${type}">
-        <span class="shop-card__img"><img src="${thumb(type)}" alt=""></span>
-        <b>${d.name}</b><small>${d.desc}</small>
-        <span class="shop-card__cost">${costHtml(d.cost[0], st)}</span>
-        <span class="shop-card__meta"><img src="${UIC('hourglass')}" alt="">${BUILD_TIME}s · ${n}/${lim}</span>
-        ${why ? `<em>${why}</em>` : ''}
+    const fmtT = s => s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60}s` : ''}` : `${s}s`;
+    const card = type => {
+      const d = BUILDINGS[type], n = st.count(type), lim = st.limit(type), full = lim > 0 && n >= lim;
+      const why = lim === 0 ? 'Exige Castelo Nv 2' : full ? 'Limite atingido' : st.freeBuilders() <= 0 ? 'Construtores ocupados' : !st.canAfford(d.cost[0]) ? 'Faltam recursos' : '';
+      const pips = lim > 0 && lim <= 8 ? Array.from({ length: lim }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') : '';
+      return `<button class="bcard${why ? ' is-off' : ''}${full ? ' is-full' : ''}" data-build="${type}" title="${d.desc}">
+        <span class="bcard__img"><img src="${thumb(type)}" alt=""></span>
+        <span class="bcard__body">
+          <span class="bcard__top"><b>${d.name}</b><span class="bcard__count" title="Construídos / limite no nível atual do castelo">${pips ? `<span class="bcard__pips">${pips}</span>` : ''}${n}/${lim}</span></span>
+          <small class="bcard__desc">${d.desc}</small>
+          <span class="bcard__foot">
+            <span class="bcard__cost">${costHtml(d.cost[0], st)}</span>
+            <span class="bcard__time"><img src="${UIC('hourglass')}" alt="">${full || lim === 0 ? '—' : fmtT(newBuildTime(type, n))}</span>
+          </span>
+        </span>
+        ${why ? `<em class="bcard__why${why === 'Faltam recursos' ? ' is-res' : ''}">${why}</em>` : ''}
       </button>`;
-    }).join('');
+    };
+    $('#shopGrid').innerHTML = SHOP_GROUPS.map(([title, sub, types]) => `
+      <section class="bgroup"><h3 class="bgroup__t">${title}<small>${sub}</small></h3>
+        <div class="bgroup__grid">${types.filter(t => BUILDINGS[t]).map(card).join('')}</div></section>`).join('')
+      + (SHOP_ORDER.filter(t => !SHOP_GROUPS.some(g => g[2].includes(t))).map(card).join('') || '');
     this.show('#shop');
   }
 
+  /** aviso ao entrar: qual raça já dá para jogar */
+  showRaces() {
+    const R = [['humanos', 'Humanos', true], ['elfos', 'Elfos', false], ['orcs', 'Orcs', false]];
+    $('#raceList').innerHTML = R.map(([id, name, ok]) => `<div class="race${ok ? ' is-ok' : ''}">
+        <img class="race__crest" src="assets/ui/badges/raca-${id}.png" alt="Brasão dos ${name}">
+        <b>${name}</b><span class="race__tag">${ok ? '✓ Disponível' : '🔨 Em construção'}</span></div>`).join('');
+    this.show('#races');
+  }
   /* ---------------- melhorias de unidade ---------------- */
   openUpgrades() { this.fillUpgrades(); this.show('#upgrades'); }
   fillUpgrades() {
@@ -526,7 +551,7 @@ export class HUD {
       ${r.build ? '<p class="stip__ok">Em obra agora</p>' : max ? '<p class="stip__ok">✓ Nível máximo alcançado</p>' : `
         <div class="stip__need">
           <span class="${costOk ? 'ok' : 'bad'}">${costOk ? '✓' : '✕'} Custo: ${costHtml(cost, st)}</span>
-          <span class="ok">⏱ ${BUILD_TIME}s depois que o construtor chegar</span>
+          <span class="ok">⏱ ${buildTimeOf(r.type)}s depois que o construtor chegar</span>
           ${why && why !== 'Recursos insuficientes' ? `<span class="bad">✕ ${why}</span>` : ''}
         </div>
         ${hover ? '<p class="stip__hint">Clique no prédio para melhorar ou treinar.</p>' : why ? '' : '<p class="stip__go">👆 Clique em Melhorar para subir de nível</p>'}`}`;
@@ -892,7 +917,9 @@ export class HUD {
     const c = r.craft;
     setText(q('[data-fgname]'), c ? `Forjando: ${RECIPES[c.id].name}` : 'Oficina parada');
     setText(q('[data-fgleft]'), c ? `falta ${Math.max(0, Math.ceil(c.end - st.now))}s · ${r.craftQ.length} na fila` : 'escolha o que produzir abaixo');
-    q('[data-fgbar]').style.width = c ? Math.min(100, (st.now - c.start) / (c.end - c.start) * 100) + '%' : '0%';
+    const pct = c ? Math.max(0, Math.min(100, (st.now - c.start) / (c.end - c.start) * 100)) : 0;
+    q('[data-fgbar]').style.width = pct + '%';
+    setText(q('[data-fgpct]'), c ? Math.floor(pct) + '%' : '');
     P.querySelector('.fg-now').classList.toggle('is-on', !!c);
     P.querySelectorAll('[data-fgstock]').forEach(e => setText(e, fmt(st.res[e.dataset.fgstock] ?? 0)));
     P.querySelectorAll('[data-fgneed]').forEach(e => { const [k, v] = e.dataset.fgneed.split(':'), n = st.res[k] ?? 0; e.classList.toggle('is-short', n < +v); setText(e.querySelector('small'), fmt(n)); });
@@ -995,7 +1022,7 @@ export class HUD {
       this.tipId = key;
       const r = W.rivals.find(x => x.slot === a.homeSlot), who = r?.b.who;
       this.skillTip.innerHTML = `<div class="stip__head"><span class="stip__thumb stip__thumb--badge"><img src="${badgeUrl(a)}" alt=""></span>
-          <div><b>${a.name}</b><small>Terra natal · canto de outro jogador</small></div></div>
+          <div><b>${a.name}</b><small>Terra natal de outro jogador</small></div></div>
         <div class="stip__stats">${this.infoRow('Dono', who ? `${who.crest ?? '👤'} <b>${who.username}</b>${who.kingdom ? ' · ' + who.kingdom : ''}` : 'Vago (ainda sem jogador)')}</div>
         <p class="stip__hint">🛡 Protegida: não dá para tomar as torres de uma terra natal</p>`;
     } else if (!a.rival && this.tipId !== key) {
@@ -1174,6 +1201,11 @@ export class HUD {
   openMine(c) { this.panelKey = 'm' + c.slot; this.sel = { kind: 'm', c }; this.fillMine(); }
   openCamp(c) { this.panelKey = 'c' + c.slot; this.sel = { kind: 'c', c }; this.fillCamp(); }
   closePanel() { this.sel = null; this.panelKey = null; this.hide('#panelModal'); }
+  /** janela da Ferraria aberta e forjando algo agora (liga o som do ferreiro) */
+  forgeOpen() {
+    const s = this.sel, r = s?.kind === 'b' ? s.e?.rec : null;
+    return !!(r?.craft && BUILDINGS[r.type]?.forge && document.querySelector('#panelModal')?.classList.contains('show'));
+  }
 
   fillBuilding() {
     const { e } = this.sel, r = e.rec, d = BUILDINGS[r.type], st = this.g.state, lv = Math.max(1, r.level);
@@ -1194,8 +1226,8 @@ export class HUD {
         </div>`;
     const craft = d.forge && r.level > 0 ? `
       <div class="fg-now">
-        <span class="fg-now__anvil"><img src="${QIC('anvil')}" alt=""></span>
-        <div class="fg-now__info"><b data-fgname>Oficina parada</b><small data-fgleft>escolha o que produzir abaixo</small><div class="fg-now__bar"><i data-fgbar></i></div></div>
+        <span class="fg-now__anvil"><img src="${QIC('anvil')}" alt=""><i class="fg-hammer">🔨</i><i class="fg-spark s1"></i><i class="fg-spark s2"></i><i class="fg-spark s3"></i></span>
+        <div class="fg-now__info"><b data-fgname>Oficina parada</b><small data-fgleft>escolha o que produzir abaixo</small><div class="fg-now__bar"><i data-fgbar></i><em data-fgpct></em></div></div>
         <div class="queue queue--craft" data-craftq></div>
       </div>
       <div class="fg-grid">${Object.entries(RECIPES).map(([id, rc]) => `
@@ -1392,7 +1424,7 @@ export class HUD {
       if (by) {
         const n = +by.dataset.buy.split(':')[1], why = st.buyIron(b, n);
         if (why) this.notice(why, 'red');
-        else { const rc = by.getBoundingClientRect(); this.flyRes('iron', n * 10, rc.left + rc.width / 2, rc.top); this.notice(`+${n} ${RES_NAME.iron}`, 'gold'); }
+        else { this.g.coinSfx?.play(); const rc = by.getBoundingClientRect(); this.flyRes('iron', n * 10, rc.left + rc.width / 2, rc.top); this.notice(`+${n} ${RES_NAME.iron}`, 'gold'); }
       }
       const cc = el.closest('[data-cancelcraft]');
       if (cc) st.cancelCraft(b, +cc.dataset.cancelcraft);
@@ -1432,7 +1464,7 @@ export class HUD {
         up.hidden = true; P.querySelector('[data-up-why]').textContent = 'Nível máximo';
       } else {
         up.classList.toggle('is-off', !!why);
-        const html = `<b>Melhorar → Nv ${r.level + 1}</b><small>${costHtml(d.cost[r.level], st)}<span class="t">⏱ ${BUILD_TIME}s</span></small>`;
+        const html = `<b>Melhorar → Nv ${r.level + 1}</b><small>${costHtml(d.cost[r.level], st)}<span class="t">⏱ ${buildTimeOf(r.type)}s</span></small>`;
         if (up.dataset.html !== html) { up.querySelector('[data-up-label]').innerHTML = html; up.dataset.html = html; }
         P.querySelector('[data-up-why]').textContent = why;
       }
@@ -1686,6 +1718,12 @@ export class HUD {
     if (mode === 'world' && !(t - this.miniT < 1 / 15)) { this.miniT = t; this.drawMini(); }
   }
 
+  /** painel Exército logo abaixo da barra de recursos (a altura dela muda com a tela) */
+  placeTroops() {
+    const r = $('.hud-top .res')?.getBoundingClientRect(); if (!r) return;
+    const top = Math.round(r.bottom + 10);
+    if (top !== this.troopsTop) { this.troopsTop = top; document.documentElement.style.setProperty('--troops-top', top + 'px'); }
+  }
   /** quantitativo de tropas: na vila, em marcha e na fila de treino */
   updateTroops() {
     const st = this.g.state;
@@ -1696,10 +1734,13 @@ export class HUD {
     setHidden($('#collectBadge'), !n); setText($('#collectBadge'), n);
 
     const key = MILITARY.map(t => [st.army[t], st.away[t] ?? 0, queued[t], st.unitLevel[t], st.garrisonTotal(t)].join(':')).join('|');
+    this.placeTroops();
     const list = $('#troopsList');
     if (list.dataset.k === key) return;
     list.dataset.k = key;
-    list.innerHTML = MILITARY.map(t => {
+    const have = MILITARY.filter(t => st.army[t] + (st.away[t] ?? 0) + queued[t] + st.garrisonTotal(t) > 0);   // só o que você tem
+    const empty = have.some(t => t !== 'hero') ? '' : `<div class="troops__empty"><img src="${UIC('swords')}" alt=""><b>Ainda sem tropas</b><small>Treine soldados no Quartel</small></div>`;   // o herói sozinho não conta
+    list.innerHTML = empty + have.map(t => {
       const home = st.army[t], away = st.away[t] ?? 0, q = queued[t], lv = st.unitLevel[t], g = st.garrisonTotal(t);
       const extra = [away ? `${away} em marcha` : '', g ? `${g} nas torres` : '', q ? `${q} na fila` : ''].filter(Boolean).join(' · ');
       const pips = [1, 2, 3].map(i => `<i class="pip${i <= lv ? ' on' : ''}"></i>`).join('');

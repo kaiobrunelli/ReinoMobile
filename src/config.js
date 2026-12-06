@@ -28,6 +28,8 @@ export const COLORS = {
   purple: { name: 'Roxo',     folder: 'Purple', color: '#b07cff' },
   red:    { name: 'Vermelho', folder: 'Red',    color: '#ff5d5d' },
   black:  { name: 'Preto',    folder: 'Black',  color: '#8b8fa3' },
+  // 5ª cor de rival: a arte azul com o azul trocado por verde (assets.js) · hue = matiz de destino
+  green:  { name: 'Verde',    folder: 'Blue',   color: '#5fd068', recolor: { from: [180, 255], to: 118 } },
 };
 export const PLAYER = 'blue';
 
@@ -188,7 +190,17 @@ export const trainTimeOf = b => BUILDINGS[b.type].trainTime?.[Math.max(1, b.leve
 export const queueMaxOf = b => BUILDINGS[b.type].queueMax?.[Math.max(1, b.level) - 1] ?? 6;
 
 /* ---------------- tempos ---------------- */
-export const BUILD_TIME = 8;     // construir ou subir nível de prédio (conta só depois que o construtor chega)
+export const BUILD_TIME = 8;
+/** tempo de obra de um prédio (o Castelo tem o próprio) */
+export const buildTimeOf = type => BUILDINGS[type]?.buildTime ?? BUILD_TIME;
+/** tempo para erguer a (n+1)-ésima cópia de um prédio novo (ex.: 2ª fazenda 20s, 3ª 1 min) */
+export const newBuildTime = (type, n) => { const T = BUILDINGS[type]?.nthTime; return T ? T[Math.min(n, T.length - 1)] : buildTimeOf(type); };
+/** seções da página Construir */
+export const SHOP_GROUPS = [
+  ['Recursos e moradia', 'Produzem ouro, madeira e carne e abrigam o exército', ['lumber', 'mine', 'farm', 'house']],
+  ['Militar', 'Treinam as tropas', ['barracks', 'archery', 'monastery', 'wizardhouse', 'stable']],
+  ['Ofícios e especiais', 'Materiais, comércio, heróis e relíquias', ['forge', 'market', 'tavern', 'mythforge']],
+];     // construir ou subir nível de prédio (conta só depois que o construtor chega)
 export const TRAIN_TIME = 3;     // cada unidade
 export const RESEARCH_TIME = 5;  // melhoria de unidade
 export const BUILDERS = 2;       // obras simultâneas
@@ -267,7 +279,8 @@ Object.assign(UNITS, {
                desc: 'Chefe do mapa: espadão que acerta vários de uma vez e armadura pesada.' },
 });
 export const MILITARY = ['warrior', 'axeman', 'swordsman', 'lancer', 'archer', 'monk', 'wizard', 'knight', 'hero'];
-export const LEVEL_MULT = [1, 1.35, 1.8];                     // vida, ataque e defesa por nível (1, 2, 3)
+export const LEVEL_MULT = [1, 1.15, 1.3];
+export const CAMP_LEVEL_MULT = [1, 1.35, 1.8];   // guardas dos acampamentos neutros mantêm a força antiga (o mapa não ficou mais fácil)                     // vida, ataque e defesa por nível (1, 2, 3) · era 1,35/1,8: uma melhoria quase dobrava o ataque
 export const UNIT_UPGRADE_COST = [null, { gold: 150, wood: 100, meat: 60 }, { gold: 400, wood: 300, meat: 160 }];
 
 /* ---------------- árvore de habilidades (paga com gemas) ----------------
@@ -367,7 +380,9 @@ export const afterDefense = (n, def) => Math.max(Math.ceil(n * .3), n - (def ?? 
 export const BUILDINGS = {
   // files: arte de cada nível (assets/buildings/castelo1..4.png — tools/preparar-castelo.js) · maxLv: o castelo vai até o Nv 4
   castle:    { name: 'Castelo', img: 'Castle', fw: 5, fh: 2, baseY: 246, radius: 150, maxLv: 4,
-               files: ['assets/buildings/castelo1.png', 'assets/buildings/castelo2.png', 'assets/buildings/castelo3.png', 'assets/buildings/castelo4.png'],
+               files: ['assets/buildings/castelo1.png', 'assets/buildings/castelo2.png', 'assets/buildings/castelo3.png', 'assets/buildings/castelo3.png'],   // Nv 4 repete o maior
+               obra: 'assets/buildings/castelo-obra.png',   // andaime: aparece só enquanto o castelo está sendo melhorado
+               buildTime: 30,                               // melhorar o castelo demora mais que os outros prédios
                desc: 'Coração da vila: cresce a cada nível. Cada nível libera mais prédios e níveis de prédio e de tropa; o Nv 4 traz um 3º construtor.',
                // custo de melhoria 15% menor (era 400/400/100 e 900/900/300)
                cost: [null, { gold: 340, wood: 340, meat: 85 }, { gold: 765, wood: 765, meat: 255 }, { gold: 1600, wood: 1600, meat: 500, steel: 10 }], limit: [1, 1, 1, 1] },
@@ -379,10 +394,11 @@ export const BUILDINGS = {
                cost: [{ wood: 60 }, { wood: 160, gold: 60 }, { wood: 380, gold: 150 }], limit: [3, 4, 5, 6] },
   farm:      { name: 'Fazenda', img: 'House2', fw: 3, fh: 2, baseY: 170, produces: 'meat',
                rate: [0.7, 1.2, 2.0], cap: [100, 220, 400], desc: 'Ovelhas e um pastor garantem a comida das tropas.',
-               cost: [{ gold: 40, wood: 40 }, { gold: 120, wood: 120 }, { gold: 280, wood: 280 }], limit: [1, 2, 3, 4] },
+               cost: [{ gold: 40, wood: 40 }, { gold: 120, wood: 120 }, { gold: 280, wood: 280 }], limit: [3, 4, 5, 6],
+               nthTime: [8, 20, 60, 120, 180, 240] },   // tempo de obra da 1ª, 2ª, 3ª... fazenda (s)
   house:     { name: 'Casa', img: 'House3', fw: 2, fh: 1, baseY: 170, housing: [10, 20, 32],   // tropas por casa em cada nível (era 6/10/15)
                desc: 'Moradia das tropas: aumenta o tamanho do exército.',
-               cost: [{ gold: 60, wood: 80 }, { gold: 150, wood: 180 }, { gold: 350, wood: 400 }], limit: [2, 3, 4, 5] },
+               cost: [{ gold: 60, wood: 80 }, { gold: 150, wood: 180 }, { gold: 350, wood: 400 }], limit: [3, 4, 5, 6] },
   barracks:  { name: 'Quartel', img: 'Barracks', fw: 3, fh: 2, baseY: 242, trains: ['warrior', 'axeman', 'swordsman', 'lancer', 'knight'], trainTime: [3, 2.4, 1.8], queueMax: [6, 8, 10],
                desc: 'Treina Guerreiros, Machadeiros, Espadachins, Lanceiros e (com a Ferraria pronta) o Cavaleiro de Aço. Cada nível dá mais vida e defesa à infantaria, treina mais rápido e libera tropas de nível maior.',
                cost: [{ gold: 100, wood: 120 }, { gold: 250, wood: 250 }, { gold: 500, wood: 500 }], limit: [1, 1, 1] },
@@ -497,7 +513,7 @@ export const CAMP_RESPAWN = 45;          // segundos para o acampamento/covil re
    O mundo é dividido em ÁREAS. Cada área tem 2–4 TORRES de controle: com "need" delas (a maioria)
    a área é sua e paga uma renda a cada "cycle" segundos. Acampamentos e covis são inimigos que
    aparecem em lugares aleatórios da área (farm de saque, gemas, materiais e XP). */
-export const WORLD_VERSION = 4;            // 4: mapa de 4 jogadores (160×100, um castelo em cada canto) · 3: mapa 15% maior (147×92) ·            // 3: mapa 15% maior (147×92) ·            // mapa novo (128×80 com territórios): saves antigos recomeçam o mundo
+export const WORLD_VERSION = 5;            // 5: mapa de 6 reinos (212×95, grade 7×3) ·            // 4: mapa de 4 jogadores (160×100, um castelo em cada canto) · 3: mapa 15% maior (147×92) ·            // 3: mapa 15% maior (147×92) ·            // mapa novo (128×80 com territórios): saves antigos recomeçam o mundo
 /* bandeira de cada território: cor do pano, cor da faixa e emblema (pelo nome da área) */
 export const AREA_FLAGS = {
   'Planície do Castelo': { c: '#3f7fd6', b: '#ffd84a', e: '🏰' },
@@ -515,12 +531,19 @@ export const AREA_FLAGS = {
   'Planalto Gelado':     { c: '#cfe8ff', b: '#3f7fd6', e: '❄' },
   'Vale das Cinzas':     { c: '#3a3a3a', b: '#ff7a2a', e: '🌋' },
   'Fortaleza Negra':     { c: '#1b1218', b: '#c8283a', e: '💀' },
+  'Campos de Lavanda':   { c: '#8a5ad6', b: '#f3e0ff', e: '💐' },
+  'Pedreira Antiga':     { c: '#8a8a8a', b: '#3a3a3a', e: '⛏' },
+  'Bosque Encantado':    { c: '#2fa88a', b: '#e0fff4', e: '✨' },
+  'Prado das Flores':    { c: '#e06a9a', b: '#fff0a8', e: '🌸' },
+  'Penhasco das Águias': { c: '#a8743a', b: '#f6e2b0', e: '🦅' },
+  'Costa Esmeralda':     { c: '#1f9a7a', b: '#bff6e4', e: '🐚' },
 };
 /* brasão de cada território (assets/ui/badges — tools/recortar-brasoes.js) */
 export const AREA_BADGE = {
   'Planície do Castelo': 'knight', 'Campos de Trigo': 'boar', 'Bosque dos Ecos': 'stag', 'Vale Dourado': 'sun', 'Lagoa Prateada': 'arcane',
   'Colinas do Vento': 'eagle', 'Pântano Sombrio': 'spider', 'Desfiladeiro Rubro': 'phoenix', 'Terras Altas': 'forge', 'Floresta Antiga': 'serpent',
   'Baía dos Corsários': 'kraken', 'Ruínas do Norte': 'skull', 'Planalto Gelado': 'frost', 'Vale das Cinzas': 'shadow', 'Fortaleza Negra': 'demon',
+  'Campos de Lavanda': 'arcane', 'Pedreira Antiga': 'forge', 'Bosque Encantado': 'stag', 'Prado das Flores': 'sun', 'Penhasco das Águias': 'eagle', 'Costa Esmeralda': 'serpent',
 };
 export const badgeOf = a => AREA_BADGE[a?.name] ?? 'abyss';
 export const badgeUrl = a => `assets/ui/badges/${badgeOf(a)}.png`;

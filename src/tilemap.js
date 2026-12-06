@@ -218,9 +218,12 @@ export function genVillage() {
    MUNDO — ilha grande dividida em TERRITÓRIOS (áreas). Cada área tem 2–4 torres de controle,
    lugares onde acampamentos e covis aparecem (aleatórios) e um cristal arcano.
    ===================================================================== */
-export const WORLD_W = 160, WORLD_H = 100;   // mapa de 4 jogadores, um em cada canto (antes 147×92)
-/** castelos dos 4 jogadores (pegada 5×2): 0 noroeste · 1 nordeste · 2 sudoeste · 3 sudeste */
-export const HOMES = [{ x: 14, y: 14 }, { x: WORLD_W - 19, y: 14 }, { x: 14, y: WORLD_H - 16 }, { x: WORLD_W - 19, y: WORLD_H - 16 }];
+/* mapa de 6 reinos: grade 7×3 de territórios, cada um ~10% menor que no mapa de 4 (160×100, grade 5×3) */
+export const WORLD_W = 212, WORLD_H = 95;
+/** castelos dos 6 jogadores (pegada 5×2): 0 noroeste · 1 nordeste · 2 sudoeste · 3 sudeste · 4 norte · 5 sul
+   (0–3 ficam nos mesmos cantos do mapa de 4, para quem já tinha assento) */
+export const HOMES = [{ x: 14, y: 14 }, { x: WORLD_W - 19, y: 14 }, { x: 14, y: WORLD_H - 16 }, { x: WORLD_W - 19, y: WORLD_H - 16 },
+  { x: Math.round(WORLD_W / 2) - 3, y: 14 }, { x: Math.round(WORLD_W / 2) - 3, y: WORLD_H - 16 }];
 export const HOME = { ...HOMES[0] };          // castelo DESTE jogador (muda com setHomeSlot)
 /** Santuário e Masmorra de um canto (espelhados para ficarem dentro do mapa) */
 const sitesFor = h => {
@@ -238,30 +241,34 @@ export function setHomeSlot(slot) {
   Object.assign(HOME, h);
   WORLD_SITES.splice(0, WORLD_SITES.length, ...sitesFor(h));
 }
-// nomes por distância do castelo (a área do castelo é a primeira; a mais longe, a última)
-const AREA_NAMES = ['Planície do Castelo', 'Campos de Trigo', 'Bosque dos Ecos', 'Vale Dourado', 'Lagoa Prateada', 'Colinas do Vento',
-  'Pântano Sombrio', 'Desfiladeiro Rubro', 'Terras Altas', 'Floresta Antiga', 'Baía dos Corsários', 'Ruínas do Norte', 'Planalto Gelado', 'Vale das Cinzas', 'Fortaleza Negra'];
+// nome de cada território, na ordem da grade 7×3 (linha de cima, meio, de baixo)
+const AREA_NAMES = [
+  'Planície do Castelo', 'Lagoa Prateada', 'Colinas do Vento', 'Campos de Lavanda', 'Pântano Sombrio', 'Desfiladeiro Rubro', 'Campos de Trigo',
+  'Ruínas do Norte', 'Terras Altas', 'Planalto Gelado', 'Fortaleza Negra', 'Vale das Cinzas', 'Floresta Antiga', 'Baía dos Corsários',
+  'Bosque dos Ecos', 'Pedreira Antiga', 'Bosque Encantado', 'Prado das Flores', 'Penhasco das Águias', 'Costa Esmeralda', 'Vale Dourado'];
+const GC = 7, GR = 3;   // colunas × linhas da grade
 const AREA_KINDS = ['wood', 'meat', 'gold', 'iron', 'crystal'];   // o que cada área rende (varia por área)
 
 export function genWorld() {
   const m = new TileMap(WORLD_W, WORLD_H), { W, H } = m, N = W * H;
   const cx = W / 2, cy = H / 2, rx = W / 2 - 1.5, ry = H / 2 - 1.5;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const e = Math.abs((x + .5 - cx) / rx) ** 4 + Math.abs((y + .5 - cy) / ry) ** 4;   // quadrado arredondado: os 4 cantos têm terra
+    const e = Math.abs((x + .5 - cx) / rx) ** 4 + Math.abs((y + .5 - cy) / ry) ** 4;   // retângulo arredondado: os cantos têm terra
     const n = vnoise(x / 7, y / 7, 11) * .6 + vnoise(x / 3, y / 3, 12) * .4;
     if (e + (n - .45) * .6 < 1) m.land[m.idx(x, y)] = 1;
   }
 
-  /* ---- territórios: grade 5×3 SIMÉTRICA (justa para os 4 cantos); cada tile vai para a semente mais perto (bordas onduladas)
-     cantos = terra natal de cada jogador (Nv 1) · faixa da borda = Nv 2–3, sem névoa · miolo = Nv 4 e a Fortaleza Negra (Nv 5) no centro */
+  /* ---- territórios: grade 7×3 SIMÉTRICA (justa para os 6 reinos); cada tile vai para a semente mais perto (bordas onduladas)
+     4 cantos + meio de cima e de baixo = terra natal de cada jogador (Nv 1) · faixa da borda = Nv 2–3, sem névoa
+     miolo = Nv 4 e a Fortaleza Negra (Nv 5) no centro */
   const seeds = [], grid = [];
-  for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) {
-    const mi = Math.min(i, 4 - i), mj = Math.min(j, 2 - j), sx = Math.sign(2 - i), sy = Math.sign(1 - j);
-    seeds.push({ x: (i + .5) * W / 5 + (hash(mi, mj, 201) - .5) * W / 5 * .4 * sx, y: (j + .5) * H / 3 + (hash(mi, mj, 202) - .5) * H / 3 * .4 * sy });
+  for (let j = 0; j < GR; j++) for (let i = 0; i < GC; i++) {
+    const mi = Math.min(i, GC - 1 - i), mj = Math.min(j, GR - 1 - j), sx = Math.sign((GC - 1) / 2 - i), sy = Math.sign((GR - 1) / 2 - j);
+    seeds.push({ x: (i + .5) * W / GC + (hash(mi, mj, 201) - .5) * W / GC * .4 * sx, y: (j + .5) * H / GR + (hash(mi, mj, 202) - .5) * H / GR * .4 * sy });
     grid.push({ i, j });
   }
-  const CORNER = [0, 4, 10, 14];   // sementes dos cantos, na ordem de HOMES
-  const hcs = HOMES.map(h => ({ x: h.x + 2.5 + (h.x < W / 2 ? 6 : -6), y: h.y + (h.y < H / 2 ? 5 : -3) }));
+  const CORNER = [0, 6, 14, 20, 3, 17];   // sementes das terras natais, na ordem de HOMES
+  const hcs = HOMES.map(h => { const mid = Math.abs(h.x + 2.5 - W / 2) < 8; return { x: h.x + 2.5 + (mid ? 0 : h.x < W / 2 ? 6 : -6), y: h.y + (h.y < H / 2 ? 5 : -3) }; });
   CORNER.forEach((s, k) => { seeds[s] = hcs[k]; });
   m.area = new Uint8Array(N);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -270,13 +277,15 @@ export function genWorld() {
     seeds.forEach((s, i) => { const d = (s.x - wx) ** 2 + (s.y - wy) ** 2; if (d < bd) { bd = d; best = i; } });
     m.area[m.idx(x, y)] = best;
   }
-  // nível pela posição: cantos fáceis, centro forte (igual para os 4 jogadores)
-  const LV = [1, 2, 3, 2, 1, 2, 4, 5, 4, 2, 1, 2, 3, 2, 1];
-  const NAME_AT = [0, 4, 11, 5, 1, 6, 12, 14, 13, 7, 2, 8, 10, 9, 3];   // índice em AREA_NAMES
+  // nível pela posição: terras natais fáceis, centro forte (igual para os 6 jogadores)
+  const LV = [1, 2, 2, 1, 2, 2, 1,
+              3, 4, 4, 5, 4, 4, 3,
+              1, 2, 2, 1, 2, 2, 1];
   const areas = seeds.map((s, i) => {
     const slot = CORNER.indexOf(i), { i: gi, j: gj } = grid[i];
-    return { id: i, name: AREA_NAMES[NAME_AT[i]], level: LV[i], homeSlot: slot >= 0 ? slot : null, home: false, rank: NAME_AT[i],
-      edge: !(gj === 1 && gi >= 1 && gi <= 3),   // faixa da borda: sempre visível para todos
+    return { id: i, gi, gj, name: AREA_NAMES[i], level: LV[i], homeSlot: slot >= 0 ? slot : null, home: false, rank: i,
+      edge: !(gj === 1 && gi >= 1 && gi <= GC - 2),   // faixa da borda: sempre visível para todos
+      neutral: slot >= 0 ? 'camp' : (gi + gj) % 2 ? 'monster' : 'camp',   // 1 inimigo neutro por território: acampamento OU covil
       kind: slot >= 0 ? 'wood' : AREA_KINDS[Math.floor(hash(i, 5, 221) * AREA_KINDS.length)], cx: 0, cy: 0, n: 0, near: new Set(), towers: [], spots: [] };
   });
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -289,7 +298,7 @@ export function genWorld() {
   CORNER.forEach((s, k) => { areas[s].cx = hcs[k].x; areas[s].cy = hcs[k].y; });
 
   /* ---- lugares: torres, acampamentos (aleatórios entre os lugares da área) e cristal ---- */
-  const allSites = HOMES.flatMap(sitesFor);   // os 4 cantos têm Santuário e Masmorra reservados (o mapa é igual para todos)
+  const allSites = HOMES.flatMap(sitesFor);   // as 6 terras natais têm Santuário e Masmorra reservados (o mapa é igual para todos)
   const taken = [...HOMES.map(h => ({ x: h.x + 2, y: h.y + 1, d: 9 })), ...allSites.map(w => ({ x: w.x + 1, y: w.y, d: 6 }))];
   const free = (x, y, d) => taken.every(t => Math.hypot(t.x - x, t.y - y) >= (d + t.d) / 2);
   const inArea = (a, x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!m.in(x, y) || m.area[m.idx(x, y)] !== a.id) return false; return true; };
@@ -306,12 +315,12 @@ export function genWorld() {
   };
   const towers = [], campSpots = [], crystals = [];
   for (const a of areas) {
-    const nt = a.homeSlot != null ? 2 : 2 + Math.floor(hash(a.id, 7, 221) * 3), rot = hash(a.id, 8, 221) * 6.28;
+    const nt = a.homeSlot != null ? 1 : a.level >= 5 ? 3 : 2 + Math.floor(hash(Math.min(a.gi, GC - 1 - a.gi), Math.min(a.gj, GR - 1 - a.gj), 221) * 2), rot = hash(a.id, 8, 221) * 6.28;   // 1 em casa · 2–3 fora
     for (let k = 0; k < nt; k++) {   // torres espalhadas pela área (um setor para cada)
       const p = place(a, 2, 8, { ang: rot + k * 6.283 / nt, jit: 6.283 / nt, rMin: .4, rMax: .85, salt: k * 10 }) ?? place(a, 2, 7, { rMin: .15, rMax: .95, salt: 50 + k * 10 });
       if (p) { towers.push({ ...p, area: a.id }); a.towers.push(towers.length - 1); }
     }
-    const fw = a.level >= 5 ? 5 : 3, ns = a.homeSlot != null ? 2 : 3;
+    const fw = a.level >= 5 ? 5 : 3, ns = 2;   // 2 lugares: o inimigo neutro renasce no outro
     for (let k = 0; k < ns; k++) {   // lugares onde acampamento e covil podem aparecer
       const p = place(a, fw, 8, { rMin: 0, rMax: .75, salt: 100 + k * 10 }) ?? place(a, fw, 6, { rMin: 0, rMax: .95, salt: 150 + k * 10 });
       if (p) { campSpots.push({ ...p, area: a.id }); a.spots.push(campSpots.length - 1); }
