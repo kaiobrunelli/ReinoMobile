@@ -155,19 +155,19 @@ const UNITS = {
   pawn:    { label: 'Peão', hp: 60, speed: 96, sight: 200, def: 0 },
   warrior: { label: 'Guerreiro', hp: 160, speed: 86, sight: 400, dmg: 20, def: 4, range: 60,  cd: 0.9, hit: 2, role: 'melee',
              cost: { meat: 20, gold: 10 }, house: 1, building: 'barracks', desc: 'Linha de frente resistente.' },
-  lancer:  { label: 'Lanceiro',  hp: 190, speed: 80, sight: 400, dmg: 27, def: 5, range: 86,  cd: 1.2, hit: 1, role: 'melee',
+  lancer:  { label: 'Lanceiro',  hp: 230, speed: 80, sight: 400, dmg: 30, def: 6, range: 86,  cd: 1.2, hit: 1, role: 'melee',
              cost: { meat: 30, gold: 25 }, house: 2, building: 'barracks', desc: 'Golpe longo, ataca em 5 direções.' },
-  archer:  { label: 'Arqueiro',  hp: 85,  speed: 88, sight: 440, dmg: 13, def: 1, range: 320, cd: 1.4, hit: 6, role: 'ranged',
+  archer:  { label: 'Arqueiro',  hp: 95,  speed: 88, sight: 440, dmg: 16, def: 1, range: 320, cd: 1.3, hit: 6, role: 'ranged',
              cost: { meat: 15, wood: 20 }, house: 1, building: 'archery', desc: 'Ataca de longe com flechas.' },
-  monk:    { label: 'Monge',     hp: 75,  speed: 82, sight: 400, heal: 26, def: 1, range: 250, cd: 2.0, hit: 6, role: 'healer',
+  monk:    { label: 'Monge',     hp: 90,  speed: 82, sight: 400, heal: 26, def: 1, range: 250, cd: 2.0, hit: 6, role: 'healer',
              cost: { meat: 25, gold: 25 }, house: 2, building: 'monastery', desc: 'Cura os aliados feridos.' },
   // splash: raio (px) em volta do alvo que também leva metade do dano
-  wizard:  { label: 'Mago',      hp: 70,  speed: 82, sight: 440, dmg: 24, def: 1, range: 300, cd: 1.9, hit: 2, role: 'magic', splash: 80,
+  wizard:  { label: 'Mago',      hp: 80,  speed: 82, sight: 440, dmg: 28, def: 1, range: 300, cd: 1.9, hit: 2, role: 'magic', splash: 80,
              cost: { meat: 25, gold: 30, arcane: 1 }, house: 2, building: 'wizardhouse', desc: 'Raio mágico de longe; atinge também quem está perto do alvo. Cada Mago gasta 1 Gema arcana.' },
   knight:  { label: 'Cavaleiro de Aço', hp: 340, speed: 80, sight: 400, dmg: 36, def: 9, range: 64, cd: 1.0, hit: 2, role: 'melee',
              cost: { steel: 2, plank: 2, meat: 30 }, house: 3, building: 'barracks', needs: 'forge', desc: 'Armadura de aço: muita vida e defesa, golpe pesado. Treinado no Quartel depois que a Ferraria existe.' },
   // unique: só pode existir um (na vila, em marcha ou na fila)
-  hero:    { label: 'Herói', hp: 650, speed: 112, sight: 460, dmg: 48, def: 10, range: 90, cd: 1.1, hit: 2, role: 'melee', unique: true,
+  hero:    { label: 'Herói', hp: 380, speed: 112, sight: 460, dmg: 25, def: 5, range: 90, cd: 1.1, hit: 2, role: 'melee', unique: true,
              cost: { gold: 400, meat: 80, steel: 3 }, house: 0, building: 'stable', desc: 'Comandante da marcha. Cada herói da coleção tem atributos, habilidades e traços próprios.' },
 };
 // monstros: só aparecem nos covis do mundo (não treinam na vila)
@@ -470,6 +470,8 @@ const TOWERS = [
 const TOWER = {
   rearm: 120,                              // torre perdida: os inimigos reocupam depois disso (segundos)
   ownHp: level => 600 + 200 * level,       // vida da sua torre (contra-ataques)
+  // fortificação: quem DEFENDE uma torre de território (a sua guarnição e a dos rivais) luta atrás das muralhas
+  fort: { hp: .30, def: 4, dmg: .10 },
 };
 
 /* contra-ataques: de tempos em tempos um acampamento manda tropas contra uma torre sua.
@@ -480,7 +482,7 @@ const RAID = {
   army: level => ({ warrior: 1 + level, archer: Math.max(0, level - 1), lancer: level >= 3 ? 1 : 0 }),
   ulv: level => Math.min(3, Math.ceil(level / 2)),
   gems: level => 1 + Math.floor(level / 2),   // prêmio por repelir
-  garrisonMax: 10,
+  garrisonMax: 20,
 };
 /* cristais arcanos nos campos do mundo: um clique coleta, brotam de novo depois de "respawn" segundos */
 const CRYSTAL = { respawn: 150, amount: level => level >= 3 ? 2 : 1 };   // pelo nível do território
@@ -514,10 +516,12 @@ function buildPerks(buildings) {
 const HERO = {
   maxLevel: 10,                                  // a Ascensão (fase 3) libera os próximos níveis
   xpNeed: lv => Math.round(120 * lv ** 1.6),    // XP para passar do nível lv
-  lead: lv => 14 + 3 * lv,                       // Liderança: Nv 1 = 17 · Nv 10 = 44 tropas
-  leadNoHero: 12,                                // marcha sem herói
-  fullAt: 20,                                    // talentos no máximo com 20+ tropas na marcha
-  grow: { hp: .06, dmg: .05 },                   // por nível do herói acima do 1
+  lead: lv => 11 + lv,                           // Liderança: Nv 1 = 12 · Nv 9 = 20 (itens e traços chegam antes)
+  leadNoHero: 10,                                // marcha sem herói
+  maxMarch: 20,                                  // nenhuma marcha leva mais que 20 tropas (nem a guarnição de uma torre)
+  fullAt: 16,                                    // talentos no máximo com 16+ tropas na marcha
+  grow: { hp: .12, dmg: .10, def: .25 },         // por nível acima do 1: +12% vida e +10% ataque do valor-base, +1 defesa a cada 4 níveis
+  star: .15,                                     // cada estrela de Ascensão: +15% vida e ataque
   wound: 300,                                    // segundos ferido (sem Mosteiro)
   woundCut: [0, .2, .35, .5],                    // quanto o Mosteiro (Nv 1–3) encurta
   xpKill: lv => 6 * lv,                          // por inimigo derrotado na marcha do herói
@@ -607,14 +611,14 @@ const MATERIALS = ['bone', 'hide', 'shadow', 'shell', 'horn', 'star', 'abyss'];
    hp/dmg = % · def/lead = valor · relíquias míticas mudam uma habilidade */
 const GEAR_SLOTS = { weapon: ['🗡', 'Arma', 'swords'], armor: ['🛡', 'Armadura', 'helmet'], banner: ['🚩', 'Estandarte', 'scroll_blue'], relic: ['✨', 'Relíquia mítica', 'star_gem'] };
 const GEAR = {
-  boneSword:   { slot: 'weapon', icon: 'dagger', name: 'Espada de Osso',      at: 'forge',  cost: { bone: 6, steel: 4 },                eff: { dmg: .10 } },
-  goblinBlade: { slot: 'weapon', icon: 'sword_gem', name: 'Lâmina Goblin',       at: 'forge',  cost: { hide: 8, shadow: 4, steel: 8 },     eff: { dmg: .20 } },
-  bossAxe:     { slot: 'weapon', icon: 'axe', name: 'Machado do Chefe',    at: 'forge',  cost: { horn: 6, shell: 6, steel: 15 },     eff: { dmg: .35 } },
-  boneMail:    { slot: 'armor', icon: 'shield_wood',  name: 'Couraça de Osso',     at: 'forge',  cost: { bone: 6, plank: 6 },                eff: { hp: .12 } },
-  shadowCloak: { slot: 'armor', icon: 'helmet_red',  name: 'Manto Sombrio',       at: 'forge',  cost: { shadow: 8, hide: 6 },               eff: { hp: .20, def: 3 } },
-  shellPlate:  { slot: 'armor', icon: 'shield_lion',  name: 'Placas de Casco',     at: 'forge',  cost: { shell: 10, steel: 10 },             eff: { hp: .35, def: 6 } },
-  hideBanner:  { slot: 'banner', icon: 'scroll_blue', name: 'Estandarte de Couro', at: 'forge',  cost: { hide: 6, wood: 200 },               eff: { lead: 4 } },
-  royalBanner: { slot: 'banner', icon: 'scroll_magic', name: 'Estandarte Real',     at: 'forge',  cost: { horn: 4, shadow: 6, gold: 800 },    eff: { lead: 10 } },
+  boneSword:   { slot: 'weapon', icon: 'dagger', name: 'Espada de Osso',      at: 'forge',  cost: { bone: 6, steel: 4 },                eff: { dmg: .15 } },
+  goblinBlade: { slot: 'weapon', icon: 'sword_gem', name: 'Lâmina Goblin',       at: 'forge',  cost: { hide: 8, shadow: 4, steel: 8 },     eff: { dmg: .30 } },
+  bossAxe:     { slot: 'weapon', icon: 'axe', name: 'Machado do Chefe',    at: 'forge',  cost: { horn: 6, shell: 6, steel: 15 },     eff: { dmg: .50 } },
+  boneMail:    { slot: 'armor', icon: 'shield_wood',  name: 'Couraça de Osso',     at: 'forge',  cost: { bone: 6, plank: 6 },                eff: { hp: .18 } },
+  shadowCloak: { slot: 'armor', icon: 'helmet_red',  name: 'Manto Sombrio',       at: 'forge',  cost: { shadow: 8, hide: 6 },               eff: { hp: .30, def: 3 } },
+  shellPlate:  { slot: 'armor', icon: 'shield_lion',  name: 'Placas de Casco',     at: 'forge',  cost: { shell: 10, steel: 10 },             eff: { hp: .50, def: 6 } },
+  hideBanner:  { slot: 'banner', icon: 'scroll_blue', name: 'Estandarte de Couro', at: 'forge',  cost: { hide: 6, wood: 200 },               eff: { lead: 3, hp: .05 } },
+  royalBanner: { slot: 'banner', icon: 'scroll_magic', name: 'Estandarte Real',     at: 'forge',  cost: { horn: 4, shadow: 6, gold: 800 },    eff: { lead: 5, dmg: .10, hp: .10 } },
   moonCrown:   { slot: 'relic', icon: 'crown_jewel',  name: 'Coroa das Mil Luas',  at: 'mythic', cost: { star: 3, abyss: 1, arcane: 20, gold: 3000, steel: 30 }, eff: { sanct: .5, rally: 1 },
                  txt: 'Treino no Santuário com +50% de XP · o Estandarte do Rei cura o dobro' },
   starLance:   { slot: 'relic', icon: 'staff',  name: 'Lança Estelar',       at: 'mythic', cost: { star: 5, horn: 6, steel: 40, gold: 2500 }, eff: { dmg: .10, charge: 1 },
@@ -678,7 +682,7 @@ const HERO_STATS = [
   { k: 'hp',   name: 'Vida',       short: 'VIDA', max: 3200 },
   { k: 'atk',  name: 'Ataque',     short: 'ATQ',  max: 260 },
   { k: 'def',  name: 'Defesa',     short: 'DEF',  max: 40 },
-  { k: 'lead', name: 'Liderança',  short: 'LID',  max: 150 },
+  { k: 'lead', name: 'Liderança',  short: 'LID',  max: 20 },
   { k: 'spd',  name: 'Velocidade', short: 'VEL',  max: 140 },
   { k: 'agi',  name: 'Agilidade',  short: 'AGI',  max: 150 },
 ];
@@ -709,31 +713,31 @@ const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary', 'mythic'];
    base = atributos de partida · skills = habilidades na ordem em que liberam (Nv 1, Nv 5, 1ª ★) · aura = assinatura (Lendário+) */
 const HEROES = {
   brunna:  { name: 'Brunna Escudo-de-Ferro', title: 'Guerreira',          rarity: 'common',    cls: 'Infantaria', role: 'melee',
-             look: { type: 'warrior', color: 'red', scale: 1.3, hit: 2 },    base: { hp: 720, dmg: 36, def: 12, range: 62, cd: 1.0, speed: 90 },  skills: ['rally', 'duel'] },
+             look: { type: 'warrior', color: 'red', scale: 1.3, hit: 2 },    base: { hp: 380, dmg: 18, def: 6, range: 62, cd: 1.0, speed: 90 },  skills: ['rally', 'duel'] },
   pip:     { name: 'Pip Flecha-Ligeira',     title: 'Arqueiro Novato',    rarity: 'common',    cls: 'Arqueria',   role: 'ranged',
-             look: { type: 'archer', color: 'yellow', scale: 1.25, hit: 6 }, base: { hp: 380, dmg: 32, def: 4, range: 340, cd: 1.3, speed: 96 }, skills: ['volley', 'rally'] },
+             look: { type: 'archer', color: 'yellow', scale: 1.25, hit: 6 }, base: { hp: 200, dmg: 17, def: 2, range: 340, cd: 1.3, speed: 96 }, skills: ['volley', 'rally'] },
   aldren:  { name: 'Sir Aldren',             title: 'Cavaleiro Montado',  rarity: 'rare',      cls: 'Cavalaria',  role: 'melee',
-             look: { type: 'hero', color: 'blue', scale: 1, hit: 2 },        base: { hp: 650, dmg: 48, def: 10, range: 90, cd: 1.1, speed: 112 }, skills: ['rally', 'charge', 'duel'] },
+             look: { type: 'hero', color: 'blue', scale: 1, hit: 2 },        base: { hp: 380, dmg: 25, def: 5, range: 90, cd: 1.1, speed: 112 }, skills: ['rally', 'charge', 'duel'] },
   kael:    { name: 'Kael Lâmina-Rubra',      title: 'Duelista',           rarity: 'rare',      cls: 'Infantaria', role: 'melee',
-             look: { type: 'warrior', color: 'black', scale: 1.3, hit: 2 },  base: { hp: 600, dmg: 54, def: 8, range: 62, cd: .9, speed: 100 },  skills: ['duel', 'charge', 'warcry'] },
+             look: { type: 'warrior', color: 'black', scale: 1.3, hit: 2 },  base: { hp: 330, dmg: 28, def: 4, range: 62, cd: .9, speed: 100 },  skills: ['duel', 'charge', 'warcry'] },
   celeste: { name: 'Irmã Celeste',           title: 'Monja da Aurora',    rarity: 'rare',      cls: 'Magia',      role: 'healer',
-             look: { type: 'monk', color: 'purple', scale: 1.3, hit: 6 },    base: { hp: 480, heal: 34, dmg: 0, def: 4, range: 260, cd: 1.6, speed: 90 }, skills: ['rally', 'warcry', 'volley'] },
+             look: { type: 'monk', color: 'purple', scale: 1.3, hit: 6 },    base: { hp: 260, heal: 19, dmg: 0, def: 2, range: 260, cd: 1.6, speed: 90 }, skills: ['rally', 'warcry', 'volley'] },
   sombra:  { name: 'Sombra',                 title: 'Ceifador',           rarity: 'rare',      cls: 'Infantaria', role: 'melee',
-             look: { type: 'reaper', color: 'blue', scale: 1.35, hit: 2 },   base: { hp: 470, dmg: 60, def: 5, range: 64, cd: 1.0, speed: 126 }, skills: ['charge', 'duel', 'warcry'] },
+             look: { type: 'reaper', color: 'blue', scale: 1.35, hit: 2 },   base: { hp: 280, dmg: 30, def: 3, range: 64, cd: 1.0, speed: 126 }, skills: ['charge', 'duel', 'warcry'] },
   lyra:    { name: 'Lyra Olho-de-Falcão',    title: 'Arqueira de Elite',  rarity: 'epic',      cls: 'Arqueria',   role: 'ranged',
-             look: { type: 'archer', color: 'purple', scale: 1.3, hit: 6 },  base: { hp: 440, dmg: 46, def: 5, range: 380, cd: 1.15, speed: 100 }, skills: ['volley', 'rally', 'warcry'] },
+             look: { type: 'archer', color: 'purple', scale: 1.3, hit: 6 },  base: { hp: 240, dmg: 24, def: 3, range: 380, cd: 1.15, speed: 100 }, skills: ['volley', 'rally', 'warcry'] },
   thorne:  { name: 'Thorne',                 title: 'Arquimago',          rarity: 'epic',      cls: 'Magia',      role: 'magic',
-             look: { type: 'wizard', color: 'blue', scale: 1.3, hit: 2 },    base: { hp: 430, dmg: 52, def: 4, range: 330, cd: 1.8, speed: 88, splash: 95 }, skills: ['volley', 'rally', 'warcry'] },
+             look: { type: 'wizard', color: 'blue', scale: 1.3, hit: 2 },    base: { hp: 230, dmg: 28, def: 2, range: 330, cd: 1.8, speed: 88, splash: 95 }, skills: ['volley', 'rally', 'warcry'] },
   grumm:   { name: 'Mestre Grumm',           title: 'Panda Mestre',       rarity: 'epic',      cls: 'Infantaria', role: 'melee',
-             look: { type: 'panda', color: 'blue', scale: 1.35, hit: 2 },    base: { hp: 780, dmg: 46, def: 9, range: 64, cd: .7, speed: 100 },  skills: ['duel', 'warcry', 'charge'] },
+             look: { type: 'panda', color: 'blue', scale: 1.35, hit: 2 },    base: { hp: 420, dmg: 21, def: 5, range: 64, cd: .7, speed: 100 },  skills: ['duel', 'warcry', 'charge'] },
   morvena: { name: 'Morvena',                title: 'Xamã das Caveiras',  rarity: 'legendary', cls: 'Magia',      role: 'magic',
-             look: { type: 'shaman', color: 'blue', scale: 1.35, hit: 2 },   base: { hp: 540, dmg: 60, def: 6, range: 320, cd: 1.7, speed: 90, splash: 85 }, skills: ['volley', 'rally', 'warcry'],
+             look: { type: 'shaman', color: 'blue', scale: 1.35, hit: 2 },   base: { hp: 290, dmg: 32, def: 3, range: 320, cd: 1.7, speed: 90, splash: 85 }, skills: ['volley', 'rally', 'warcry'],
              aura: { name: 'Pacto Sombrio', txt: '+12% de ataque para toda a marcha', eff: { dmg: .12 } } },
   ignis:   { name: 'Rainha Ignis',           title: 'Rainha Guerreira',   rarity: 'legendary', cls: 'Infantaria', role: 'melee',
-             look: { type: 'warrior', color: 'yellow', scale: 1.4, hit: 2 }, base: { hp: 840, dmg: 60, def: 12, range: 64, cd: 1.0, speed: 98 }, skills: ['rally', 'charge', 'duel'],
+             look: { type: 'warrior', color: 'yellow', scale: 1.4, hit: 2 }, base: { hp: 460, dmg: 30, def: 7, range: 64, cd: 1.0, speed: 98 }, skills: ['rally', 'charge', 'duel'],
              aura: { name: 'Coroa de Brasas', txt: '+12% de vida para toda a marcha', eff: { hp: .12 } } },
   valdris: { name: 'Valdris',                title: 'Rei Minotauro',      rarity: 'mythic',    cls: 'Infantaria', role: 'melee',
-             look: { type: 'minotaur', color: 'blue', scale: 1, hit: 2 },    base: { hp: 1150, dmg: 74, def: 14, range: 90, cd: 1.5, speed: 92 }, skills: ['duel', 'charge', 'warcry'],
+             look: { type: 'minotaur', color: 'blue', scale: 1, hit: 2 },    base: { hp: 620, dmg: 38, def: 8, range: 90, cd: 1.5, speed: 92 }, skills: ['duel', 'charge', 'warcry'],
              aura: { name: 'Fúria do Labirinto', txt: '+10% de ataque e +10% de vida para toda a marcha', eff: { dmg: .1, hp: .1 } } },
 };
 /* traços: sorteados quando o herói nasce (quantidade pela raridade) */
@@ -810,10 +814,24 @@ const MISSIONS = {
   hero:     { icon: 'helmet_wings',   name: 'À frente das tropas', txt: n => `Mande um herói liderar ${n} ataque${n > 1 ? 's' : ''}`, goal: [1, 2], reward: { gold: 250, seal: 1 } },
   guard:    { icon: 'lion_shield',    name: 'Sentinelas',          txt: n => `Mande ${n} tropas de guarda para suas torres`,        goal: [3, 5], reward: { meat: 200, wood: 200 }, castle: 2 },
   income:   { icon: 'chest_treasure', name: 'Senhor das terras',   txt: n => `Receba a renda de um território ${n} vez${n > 1 ? 'es' : ''}`, goal: [1, 2], reward: { gold: 300 }, castle: 2 },
+  expedition: { icon: 'compass_wings', name: 'Desbravadores',   txt: n => `Mande ${n} expedi${n > 1 ? 'ções' : 'ção'} de herói`, goal: [1, 2], reward: { gold: 200, meat: 150 }, heroes: true },
   dungeon:  { icon: 'portal',         name: 'Masmorra',            txt: n => `Faça ${n} expedição na Masmorra`,                    goal: [1, 1], reward: { gold: 300, gems: 1 }, castle: 2 },
 };
+/* ---------------- expedições de herói ----------------
+   Herói parado na vila sai em missão (tempo real: continua com o jogo fechado) e volta com recursos, materiais e XP.
+   O prêmio cresce com a duração, a raridade (EXP_RARITY) e o nível do herói (+4% por nível). rare = chance de cada item raro */
+const EXPEDITIONS = {
+  short: { name: 'Patrulha',         icon: 'compass_gold',  hours: 1, xp: 120, res: { gold: 160, wood: 120, meat: 80 },  mats: 2,  crystal: 0, rare: { seal: .05 },
+           txt: 'Ronda curta pelas estradas do reino.' },
+  mid:   { name: 'Caçada nos Covis', icon: 'map_alert',     hours: 4, xp: 420, res: { gold: 520, wood: 380, meat: 260 }, mats: 7,  crystal: 1, rare: { seal: .15, star: .12 },
+           txt: 'Limpa covis de monstros e traz os materiais.' },
+  long:  { name: 'Grande Expedição', icon: 'compass_wings', hours: 8, xp: 900, res: { gold: 1000, wood: 700, meat: 500 }, mats: 15, crystal: 3, rare: { seal: .30, star: .35, abyss: .10 },
+           txt: 'Viagem longa a terras distantes: chance de itens raros.' },
+};
+const EXP_RARITY = { common: 1, rare: 1.15, epic: 1.3, legendary: 1.5, mythic: 1.75 };
+const EXP_MATS = ['bone', 'hide', 'shadow', 'shell', 'horn'];
 const DAILY = { count: 5, chest: { gold: 600, meat: 300, gems: 2, seal: 1 }, chestIcon: 'crown_pillow' };
-return { TILE, packUrl, ICON, RES_ICON, RES_NAME, RES_COLOR, UIC, RES_UIC, resIcon, COLORS, PLAYER, UNIT_SHEETS, trainTimeOf, queueMaxOf, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNITS, MILITARY, LEVEL_MULT, UNIT_UPGRADE_COST, SKILL_SHEETS, SKILL_BRANCHES, SKILLS, GEM_DROP, HEAVY, skillBonus, unitStats, afterDefense, BUILDINGS, PROD_BONUS, SHOP_ORDER, RECIPES, CRAFT_QUEUE, IRON_PRICE, recipeCost, START, VILLAGE_MAP, VILLAGE_SHIFT, CAMPS, MONSTER_CAMPS, campDef, campName, campTint, campImgUrl, CAMP_RESPAWN, WORLD_VERSION, AREA_FLAGS, AREA_BADGE, badgeOf, badgeUrl, areaFlag, AREA, TOWERS, TOWER, RAID, CRYSTAL, BUILD_PERKS, PERK_LABEL, buildPerks, HERO, HERO_TREES, HERO_TALENTS, talentPerks, mergePerks, talentText, HERO_SKILLS, ASCEND, MATERIALS, GEAR_SLOTS, GEAR, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, socketsOf, gearIcon, gearText, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, RARITY, RARITY_ORDER, HEROES, HERO_TRAITS, TAVERN, RTS_ENABLED, HERO_TIPS, ARROW_TOWER, ONLINE, PLAYER_CRESTS, STABLE_XP, MYTH_DISCOUNT, SHOW_TROOPS_IN_VILLAGE, QIC, MISSIONS, DAILY };
+return { TILE, packUrl, ICON, RES_ICON, RES_NAME, RES_COLOR, UIC, RES_UIC, resIcon, COLORS, PLAYER, UNIT_SHEETS, trainTimeOf, queueMaxOf, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNITS, MILITARY, LEVEL_MULT, UNIT_UPGRADE_COST, SKILL_SHEETS, SKILL_BRANCHES, SKILLS, GEM_DROP, HEAVY, skillBonus, unitStats, afterDefense, BUILDINGS, PROD_BONUS, SHOP_ORDER, RECIPES, CRAFT_QUEUE, IRON_PRICE, recipeCost, START, VILLAGE_MAP, VILLAGE_SHIFT, CAMPS, MONSTER_CAMPS, campDef, campName, campTint, campImgUrl, CAMP_RESPAWN, WORLD_VERSION, AREA_FLAGS, AREA_BADGE, badgeOf, badgeUrl, areaFlag, AREA, TOWERS, TOWER, RAID, CRYSTAL, BUILD_PERKS, PERK_LABEL, buildPerks, HERO, HERO_TREES, HERO_TALENTS, talentPerks, mergePerks, talentText, HERO_SKILLS, ASCEND, MATERIALS, GEAR_SLOTS, GEAR, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, socketsOf, gearIcon, gearText, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, RARITY, RARITY_ORDER, HEROES, HERO_TRAITS, TAVERN, RTS_ENABLED, HERO_TIPS, ARROW_TOWER, ONLINE, PLAYER_CRESTS, STABLE_XP, MYTH_DISCOUNT, SHOW_TROOPS_IN_VILLAGE, QIC, MISSIONS, EXPEDITIONS, EXP_RARITY, EXP_MATS, DAILY };
 })();
 
 /* ===== assets.js ===== */
@@ -967,7 +985,7 @@ return { loadImage, sheet, A, loadAll };
 __m['state'] = (() => {
 // Estado persistente do jogador e todas as regras de economia:
 // obras com tempo, produção dos geradores, fila de treino, melhorias de unidade e salvamento.
-const { MISSIONS, DAILY } = __m['config'];
+const { MISSIONS, DAILY, EXPEDITIONS, EXP_RARITY, EXP_MATS } = __m['config'];
 const { BUILDINGS, UNITS, MILITARY, START, AREA, WORLD_VERSION, RECIPES, recipeCost, IRON_PRICE, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNIT_UPGRADE_COST, SKILLS, skillBonus, MYTHIC, MYTHIC_DROP, socketsOf, buildPerks, trainTimeOf, queueMaxOf, CRAFT_QUEUE, RAID, HERO, HERO_TALENTS, talentPerks, mergePerks, unitStats, afterDefense, HERO_STATS, GEAR, ASCEND, HERO_SKILLS, SANCTUARY, DUNGEON, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, STABLE_XP, MYTH_DISCOUNT, VILLAGE_MAP, VILLAGE_SHIFT } = __m['config'];
 
 const SAVE_KEY = 'reino.vila.v1';
@@ -1047,8 +1065,8 @@ class GameState {
   /** crescimento do herói: nível, estrelas, equipamento, potencial e traços → bônus por cima dos atributos-base */
   heroGrowth(h = this.hero) {
     const k = h.lv - 1, s = h.stars ?? 0, g = this.gearEff(h), iv = this.heroIV(h), q = k2 => (iv[k2] ?? 0) / 32;
-    const hp = HERO.grow.hp * k + .1 * s + (g.hp ?? 0) + .1 * q('hp'), dmg = HERO.grow.dmg * k + .1 * s + (g.dmg ?? 0) + .1 * q('atk');
-    const def = (g.def ?? 0) + Math.round(3 * q('def')) + (this.hasTrait(h, 'wall') ? 4 : 0);
+    const hp = HERO.grow.hp * k + HERO.star * s + (g.hp ?? 0) + .1 * q('hp'), dmg = HERO.grow.dmg * k + HERO.star * s + (g.dmg ?? 0) + .1 * q('atk');
+    const def = Math.floor(HERO.grow.def * k) + (g.def ?? 0) + Math.round(3 * q('def')) + (this.hasTrait(h, 'wall') ? 4 : 0);
     const spd = .1 * q('spd') + (this.hasTrait(h, 'swift') ? .12 : 0) + (g.spd ?? 0), cdr = .1 * q('agi') + (g.cdr ?? 0);
     return { hp, dmg, def, spd, cdr };
   }
@@ -1063,13 +1081,60 @@ class GameState {
     for (const k of ['crit', 'dodge', 'lifesteal', 'thorns', 'regen']) if (G[k]) s[k] = (s[k] ?? 0) + G[k];
     return s;
   }
-  heroLead(h = this.hero) { return HERO.lead(h.lv) + (this.gearEff(h).lead ?? 0) + Math.floor(4 * (this.heroIV(h).lead ?? 0) / 32) + (this.hasTrait(h, 'born') ? 5 : 0); }
+  heroLead(h = this.hero) { return Math.min(HERO.maxMarch, this.heroLeadRaw(h)); }
+  /** liderança sem o teto de 20 (para mostrar quanto sobra) */
+  heroLeadRaw(h = this.hero) { return HERO.lead(h.lv) + (this.gearEff(h).lead ?? 0) + Math.floor(4 * (this.heroIV(h).lead ?? 0) / 32) + (this.hasTrait(h, 'born') ? 5 : 0); }
   /** potencial (1–32 por atributo), sorteado uma vez pela raridade */
   heroIV(h = this.hero) {
     if (!h.iv) { const [lo, hi] = RARITY[this.heroDef(h).rarity].iv; h.iv = Object.fromEntries(HERO_STATS.map(x => [x.k, lo + Math.floor(Math.random() * (hi - lo + 1))])); }
     return h.iv;
   }
   heroWounded(h = this.hero) { return h.woundUntil > this.now; }
+  /* ---------- expedições (tempo real, Date.now: continuam com o jogo fechado) ---------- */
+  expCheck(h, kind) {
+    if (!h || h === NO_HERO) return 'Recrute um herói na Taverna';
+    if (!EXPEDITIONS[kind]) return 'Expedição desconhecida';
+    if (h.where === 'expedition') return 'Este herói já está numa expedição';
+    if (h.where === 'march') return 'Este herói está numa marcha';
+    if (h.where === 'sanct') return 'Este herói está treinando no Santuário';
+    if (this.heroWounded(h)) return 'Herói ferido: espere ele se recuperar';
+    return '';
+  }
+  sendExpedition(h, kind) {
+    const why = this.expCheck(h, kind); if (why) return why;
+    const now = Date.now();
+    h.exp = { kind, start: now, end: now + EXPEDITIONS[kind].hours * 3600e3 };
+    h.where = 'expedition'; this.syncHeroes();
+    this.mission('expedition', 1);
+    return '';
+  }
+  /** segundos até voltar · já voltou? · quantos esperando a coleta */
+  expLeft(h) { return h?.exp ? Math.max(0, (h.exp.end - Date.now()) / 1000) : 0; }
+  expDone(h) { return h?.where === 'expedition' && !!h.exp && Date.now() >= h.exp.end; }
+  expReady() { return this.heroes.filter(h => this.expDone(h)).length; }
+  /** multiplicador do prêmio: raridade e nível do herói */
+  expMult(h) { return (EXP_RARITY[this.heroDef(h).rarity] ?? 1) * (1 + .04 * (h.lv - 1)); }
+  /** prêmio garantido (para mostrar antes de mandar) */
+  expPreview(h, kind) {
+    const E = EXPEDITIONS[kind], k = this.expMult(h), o = {};
+    for (const [r, v] of Object.entries(E.res)) o[r] = Math.round(v * k);
+    if (E.crystal) o.crystal = Math.round(E.crystal * k);
+    return { res: o, mats: Math.round(E.mats * k), xp: Math.round(E.xp * (1 + .04 * (h.lv - 1))) };
+  }
+  claimExpedition(h) {
+    if (!this.expDone(h)) return null;
+    const E = EXPEDITIONS[h.exp.kind], P = this.expPreview(h, h.exp.kind), k = this.expMult(h), loot = {};
+    for (const [r, v] of Object.entries(P.res)) loot[r] = Math.round(v * (.85 + Math.random() * .3));
+    for (let i = 0; i < P.mats; i++) { const m = EXP_MATS[Math.floor(Math.random() * EXP_MATS.length)]; loot[m] = (loot[m] ?? 0) + 1; }
+    for (const [r, p] of Object.entries(E.rare)) if (Math.random() < Math.min(.95, p * k)) loot[r] = (loot[r] ?? 0) + 1;
+    for (const [r, v] of Object.entries(loot)) this.res[r] = (this.res[r] ?? 0) + v;
+    h.where = 'home'; h.exp = null; this.syncHeroes();
+    this.addHeroXp(P.xp, h);
+    this.emit('expClaim', { h, loot, xp: P.xp });
+    return { loot, xp: P.xp };
+  }
+  /** chama de volta antes da hora: volta sem prêmio */
+  recallExpedition(h) { if (h?.where !== 'expedition') return; h.where = 'home'; h.exp = null; this.syncHeroes(); }
   /** tempo ferido: o Mosteiro de maior nível encurta */
   woundTime() { const m = Math.max(0, ...this.buildings.filter(b => b.type === 'monastery').map(b => b.level)); return Math.round(HERO.wound * (1 - HERO.woundCut[m])); }
   woundHero(h = this.hero) { h.woundUntil = this.now + this.woundTime(); h.where = 'home'; this.syncHeroes(); this.emit('heroWounded', { until: h.woundUntil, h }); }
@@ -1095,7 +1160,7 @@ class GameState {
   /** tropas na marcha sem contar o herói */
   marchTroops(counts) { return Object.entries(counts).reduce((s, [t, n]) => s + (t === 'hero' ? 0 : n), 0); }
   /** quantas tropas a marcha pode levar: Liderança do herói (se ele for junto) ou a de um capitão comum */
-  marchCap(counts, h = this.hero) { return counts.hero ? this.heroLead(h) : HERO.leadNoHero; }
+  marchCap(counts, h = this.hero) { return Math.min(HERO.maxMarch, counts.hero ? this.heroLead(h) : HERO.leadNoHero); }
   /** bônus da marcha: árvore + prédios + talentos e aura do herói que lidera + crescimento dele */
   marchBonus(counts, h = this.hero) {
     const B = this.bonus();
@@ -1305,7 +1370,7 @@ class GameState {
     let seed = [...day].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) ^ ((this.slot ?? 0) * 977);
     const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
     const lv = this.castleLevel, tier = lv >= 2 ? 1 : 0, k = 1 + .5 * (lv - 1);
-    const pool = Object.keys(MISSIONS).filter(id => { const m = MISSIONS[id]; return (!m.castle || lv >= m.castle) && (!m.needs || this.buildings.some(b => b.type === m.needs && b.level > 0)); });
+    const pool = Object.keys(MISSIONS).filter(id => { const m = MISSIONS[id]; return (!m.castle || lv >= m.castle) && (!m.heroes || this.heroes.length) && (!m.needs || this.buildings.some(b => b.type === m.needs && b.level > 0)); });
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
     this.daily = { day, chest: false, list: pool.slice(0, DAILY.count).map(id => ({ id, goal: MISSIONS[id].goal[tier], n: 0, done: false, claimed: false,
       reward: Object.fromEntries(Object.entries(MISSIONS[id].reward).map(([r, v]) => [r, r === 'gems' || r === 'seal' ? v : Math.round(v * k)])) })) };
@@ -1546,6 +1611,10 @@ class GameState {
   tick(dt) {
     this.now += dt;
     this.syncHeroes();
+    for (const h of this.heroes) if (h.exp && !h.exp.noted && Date.now() >= h.exp.end) {
+      h.exp.noted = true;
+      this.notify('🧭', `${this.heroDef(h).name} voltou da ${EXPEDITIONS[h.exp.kind].name} — colete o prêmio em Heróis › Expedições`, 'gold');
+    }
     const now = this.now;
     for (const b of this.buildings) {
       const def = BUILDINGS[b.type];
@@ -3984,6 +4053,7 @@ class WorldScene {
         if (!this.walkableAt(post.x, post.y)) { post.x = f.x + (Math.random() - .5) * 60; post.y = f.y + 30; }
         const u = this.add(new Unit(color, t, post.x, post.y, G.lv?.[t] ?? 1));
         u.side = 'enemy'; u.camp = c; u.post = post; u.rivalOf = c; u.ring = COLORS[color]?.color;
+        this.fortify(u);
         u.guardPose = t !== 'archer' && Math.random() < .5; u.flip = Math.random() < .5;
         c.guards.push(u);
       }
@@ -4121,11 +4191,20 @@ class WorldScene {
     return this.walkableAt(x, y) ? { x, y } : { x: p.x + (Math.random() - .5) * 60, y: p.y + 30 };
   }
   guardsOf(c) { return this.units.filter(u => u.alive && u.station === c); }
+  /** fortificação: tropa defendendo uma torre de território (sua guarnição ou a de um rival) ganha vida, defesa e ataque */
+  fortify(u) {
+    const F = TOWER.fort; u.fort = true;
+    u.stats.def += F.def;
+    u.stats.hp = Math.round(u.stats.hp * (1 + F.hp)); u.hp = u.maxHp = u.stats.hp;
+    if (u.stats.dmg) u.stats.dmg = Math.round(u.stats.dmg * (1 + F.dmg) * 10) / 10;
+    return u;
+  }
   spawnGuard(c, type, from) {
     const B = this.state.bonus(), f = from ?? this.homeFront;
     const i = this.guardsOf(c).length;
     const u = this.add(new Unit(PLAYER, type, f.x + (Math.random() - .5) * 60, f.y + Math.random() * 30, this.state.unitLevel[type], B));
     u.side = 'player'; u.station = c; u.stats.def += B.garDef;
+    this.fortify(u);
     u.post = this.guardPost(c, i);
     u.guardPose = Math.random() < .5;
     return u;
@@ -5258,7 +5337,7 @@ return { mix, TEST_MUTE, BattleSound, Music, ClickSound, AmbientLoop, SAW_SRC, C
 __m['ui'] = (() => {
 // HUD em DOM com as peças de interface do Tiny Swords: recursos, painéis de prédio/acampamento,
 // loja de construção, melhorias de tropa (Nv 1–3), envio de marcha e minimapa do mundo.
-const { QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag } = __m['config'];
+const { TOWER, EXPEDITIONS, EXP_MATS, QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag } = __m['config'];
 const { A } = __m['assets'];
 const { mix } = __m['sound'];
 
@@ -5383,6 +5462,16 @@ class HUD {
     $('#troopsList').addEventListener('pointerleave', () => { if (this.tipId?.startsWith('tr:')) this.hideSkillTip(); });
     $('#troopsList').addEventListener('click', e => { if (e.target.closest('[data-trow="hero"]')) { this.hideSkillTip(); this.openHero(); } });
     // janela do herói: aprender talento / redistribuir
+    $('#heroExp').addEventListener('click', e => {
+      const st = this.g.state, s = e.target.closest('[data-xsend]'), c = e.target.closest('[data-xclaim]'), r = e.target.closest('[data-xrecall]');
+      if (s) { const [id, k] = s.dataset.xsend.split(':'), h = st.heroById(+id), why = st.sendExpedition(h, k);
+        if (why) this.notice(why, 'red'); else { game.marchSfx?.play?.(); this.notice(`🧭 ${HEROES[h.def].name} partiu: ${EXPEDITIONS[k].name} (${EXPEDITIONS[k].hours}h)`, 'blue'); }
+        this.expLast = null; this.fillExp(); this.fillRoster(); return; }
+      if (c) { const h = st.heroById(+c.dataset.xclaim), out = st.claimExpedition(h);
+        if (out) { game.doneSfx?.play(); this.expLast = { name: HEROES[h.def].name, ...out }; }
+        this.fillExp(); this.fillRoster(); return; }
+      if (r) { const h = st.heroById(+r.dataset.xrecall); if (confirm(`Chamar ${HEROES[h.def].name} de volta agora? Ele volta sem prêmio.`)) { st.recallExpedition(h); this.fillExp(); this.fillRoster(); } }
+    });
     $('#heroBody').addEventListener('click', e => {
       const st = this.g.state, t = e.target.closest('[data-talent]');
       if (t) { const why = st.learnTalent(t.dataset.talent); if (why) this.notice(why, 'red'); else { game.doneSfx?.play(); this.fillHero(); } return; }
@@ -5876,7 +5965,8 @@ class HUD {
     const status = !has ? '<span class="bad">Nenhum herói · recrute na Taverna</span>'
       : st.heroWounded() ? `<span class="bad">🩹 Ferido · volta em <b data-hwound>${mmss(left)}</b></span>`
       : h.where === 'sanct' ? '<span class="mid">🌙 Treinando no Santuário</span>'
-      : h.where === 'march' ? '<span class="mid">⚔ Liderando uma marcha</span>' : '<span class="ok">✓ Pronto na vila</span>';
+      : h.where === 'march' ? '<span class="mid">⚔ Liderando uma marcha</span>'
+      : h.where === 'expedition' ? (st.expDone(h) ? '<span class="ok">🧭 Voltou da expedição · colete em Expedições</span>' : '<span class="mid">🧭 Em expedição</span>') : '<span class="ok">✓ Pronto na vila</span>';
     const cap = st.heroCap(), max = h.lv >= cap, need = HERO.xpNeed(h.lv), free = st.heroPointsFree(), A = h.stars < st.heroMaxStars(h) ? st.ascendCost(h) : null, aWhy = st.ascendCheck();
     const row = (k, v) => `<div class="hstat"><span>${k}</span><b>${v}</b></div>`;
     $('#heroBody').innerHTML = `
@@ -5888,7 +5978,7 @@ class HUD {
         <small class="hero-xp__txt">${max ? 'Nível máximo: faça a Ascensão (mais abaixo)' : `XP ${h.xp} / ${need} · vença batalhas liderando a marcha`}</small>
         <p class="hero-status">${status}</p>
         <div class="hero-stats">
-          ${row(`<img class="uic" src="${UIC('command')}" alt="">Liderança`, `${st.heroLead()} tropas`)}
+          ${row(`<img class="uic" src="${UIC('command')}" alt="">Liderança`, `${st.heroLead()} tropas${st.heroLeadRaw() > HERO.maxMarch ? ' (máx.)' : ''}`)}
           ${row(`<img class="uic" src="${UIC('hp')}" alt="">Vida`, u.hp)}${u.heal ? row(`<img class="uic" src="${UIC('potion_red')}" alt="">Cura`, Math.round(u.heal)) : row(`<img class="uic" src="${UIC('atk')}" alt="">Ataque`, Math.round(u.dmg))}${row(`<img class="uic" src="${UIC('def')}" alt="">Defesa`, u.def)}
           ${row(`<img class="uic" src="${UIC('potion_red2')}" alt="">Tempo ferido`, mmss(st.woundTime()))}
         </div>
@@ -5945,7 +6035,7 @@ class HUD {
   fillRoster() {
     const st = this.g.state, sel = st.hero, rank = h => RARITY_ORDER.indexOf(HEROES[h.def].rarity) * 1000 + h.lv;
     $('#heroRoster').innerHTML = [...st.heroes].sort((a, b) => rank(b) - rank(a)).map(h => {
-      const D = HEROES[h.def], ic = h.where === 'march' ? '⚔' : h.where === 'sanct' ? '🌙' : st.heroWounded(h) ? '🩹' : '';
+      const D = HEROES[h.def], ic = h.where === 'march' ? '⚔' : h.where === 'sanct' ? '🌙' : h.where === 'expedition' ? (st.expDone(h) ? '🎁' : '🧭') : st.heroWounded(h) ? '🩹' : '';
       return `<button class="hrc rar-b--${D.rarity}${h.id === sel.id ? ' is-on' : ''}" data-hsel="${h.id}" title="${D.name} · ${RARITY[D.rarity].name}">
         ${this.heroPortrait(h, 54, 'pt hrc__pt')}<b>${heroShort(h.def)}</b><small>Nv ${h.lv}${h.stars ? ' ' + '★'.repeat(h.stars) : ''}</small>${ic ? `<i>${ic}</i>` : ''}</button>`;
     }).join('') + `<button class="hrc hrc--add" data-gotavern title="Recrutar heróis na Taverna"><span>🍺</span><b>Recrutar</b><small>na Taverna</small></button>`;
@@ -6074,8 +6164,40 @@ class HUD {
   setHeroTab(t) {
     this.heroTab = t;
     document.querySelectorAll('#heroTabs [data-htab]').forEach(b => b.classList.toggle('is-on', b.dataset.htab === t));
-    $('#heroFicha').hidden = t !== 'ficha'; $('#heroBody').hidden = t === 'ficha';
+    $('#heroFicha').hidden = t !== 'ficha'; $('#heroBody').hidden = t !== 'cmd'; $('#heroExp').hidden = t !== 'exp';
+    if (t === 'exp') this.fillExp();
   }
+  /* ---------- expedições ---------- */
+  fillExp() {
+    const st = this.g.state, mmss = s => { s = Math.ceil(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${String(m).padStart(2, '0')}min` : `${m}min ${String(s % 60).padStart(2, '0')}s`; };
+    const cards = Object.entries(EXPEDITIONS).map(([k, E]) => `
+      <div class="xcard"><img src="${QIC(E.icon)}" alt=""><div><b>${E.name} <i>${E.hours}h</i></b><small>${E.txt}</small>
+        <small class="xcard__rare">${E.mats} materiais de covil${E.crystal ? ` · ${E.crystal} cristal` : ''}${E.rare.star ? ' · chance de Fragmento Estelar' : ''}${E.rare.abyss ? ' e Núcleo Abissal' : ''}${E.rare.seal ? ` · ${Math.round(E.rare.seal * 100)}% de Selo` : ''}</small></div></div>`).join('');
+    const rows = !st.heroes.length ? '<p class="hero-note">Nenhum herói ainda: recrute na Taverna.</p>' : st.heroes.map(h => {
+      const D = HEROES[h.def], done = st.expDone(h), away = h.where === 'expedition';
+      let side;
+      if (done) side = `<button class="sbtn xbtn--claim" data-xclaim="${h.id}">🎁 Coletar</button>`;
+      else if (away) { const E = EXPEDITIONS[h.exp.kind], k = 1 - st.expLeft(h) / (E.hours * 3600);
+        side = `<div class="xprog"><small>${E.name} · volta em <b data-xleft="${h.id}">${mmss(st.expLeft(h))}</b></small><div class="xbar"><i data-xbar="${h.id}" style="width:${k * 100}%"></i></div>
+          <button class="link" data-xrecall="${h.id}" title="Volta agora, sem prêmio">chamar de volta</button></div>`; }
+      else { const why = st.expCheck(h, 'short');
+        side = why ? `<small class="bad">${why}</small>` : `<div class="xbtns">${Object.entries(EXPEDITIONS).map(([k, E]) => { const P = st.expPreview(h, k);
+          return `<button class="sbtn xbtn" data-xsend="${h.id}:${k}" title="${E.name}: ~${P.res.gold} ouro, ${P.res.wood} madeira, ${P.res.meat} carne, ${P.mats} materiais${P.res.crystal ? `, ${P.res.crystal} cristal` : ''} · +${P.xp} XP"><img src="${QIC(E.icon)}" alt="">${E.hours}h</button>`; }).join('')}</div>`; }
+      return `<div class="xrow${done ? ' is-done' : away ? ' is-away' : ''}">
+        ${this.heroPortrait(h, 56)}
+        <div class="xrow__info"><b>${D.name}</b><small><span class="rar--${D.rarity}">${RARITY[D.rarity].name}</span> · Nv ${h.lv} · prêmio ×${st.expMult(h).toFixed(2)}</small></div>
+        ${side}</div>`;
+    }).join('');
+    const last = this.expLast;
+    $('#heroExp').innerHTML = `
+      <p class="hero-note">Herói parado na vila pode sair em expedição. O tempo corre mesmo com o jogo fechado; quanto maior a raridade e o nível, maior o prêmio. Na volta ele ganha XP.</p>
+      ${last ? `<div class="xlast"><b>🎁 ${last.name} voltou com:</b><div class="rtiles">${rewardTiles(last.loot)}</div><small>+${last.xp} XP</small></div>` : ''}
+      <div class="xcards">${cards}</div>
+      <div class="xlist">${rows}</div>`;
+    this.collectPortraits($('#heroExp'));
+    this.expKey = this.expStateKey();
+  }
+  expStateKey() { const st = this.g.state; return st.heroes.map(h => h.id + h.where + st.expDone(h) + st.heroWounded(h) + h.lv).join('|') + '|' + !!this.expLast; }
   heroStateKey() { const st = this.g.state, h = st.hero; return [st.heroSel, st.heroes.length, h.where, st.items.length, JSON.stringify(st.frags), h.lv, h.xp, JSON.stringify(h.talents), h.stars, JSON.stringify(h.gear), !!st.sanct, MATERIALS.map(k => st.res[k]).join(','), st.heroWounded(), st.army.hero, st.away.hero, st.unitLevel.hero].join('|'); }
   /** quantos pedidos dessa receita cabem na fila e dá para pagar agora */
   craftMax(r, id) {
@@ -6791,7 +6913,8 @@ class HUD {
       : `<span class="mid">sem herói: um capitão leva só ${HERO.leadNoHero} tropas</span>`);
     const B = st.marchBonus(this.marchCounts, H);
     const mine = MILITARY.reduce((s, t) => { const u = t === 'hero' ? st.heroStats(H, B) : unitStats(t, st.unitLevel[t], B); return s + this.marchCounts[t] * (u.hp * (1 + u.def / 20) + (u.dmg ?? u.heal) * 6 / u.cd * UNITS[t].cd); }, 0);
-    const foe = Object.entries(this.g.world.campGuardCounts(c)).reduce((s, [t, n]) => { const u = unitStats(t, c.def.ulv); return s + n * (u.hp * (1 + u.def / 20) + (u.dmg ?? u.heal) * 6); }, 0) + c.def.hp * .5;
+    const F = c.rivalTower && c.building === c.rivalTower ? TOWER.fort : { hp: 0, def: 0, dmg: 0 };   // torre de jogador: guardas fortificados
+    const foe = Object.entries(this.g.world.campGuardCounts(c)).reduce((s, [t, n]) => { const u = unitStats(t, c.def.ulv); return s + n * (u.hp * (1 + F.hp) * (1 + (u.def + F.def) / 20) + (u.dmg ?? u.heal) * (1 + F.dmg) * 6); }, 0) + c.def.hp * .5;
     const k = mine / foe;
     $('#marchPower').innerHTML = `Sua força <b>${Math.round(mine)}</b> × Inimigo <b>${Math.round(foe)}</b> — `
       + (k >= 1.4 ? '<span class="ok">vitória provável</span>' : k >= .9 ? '<span class="mid">luta equilibrada</span>' : '<span class="bad">arriscado</span>');
@@ -6822,6 +6945,16 @@ class HUD {
     setHidden($('#notesBadge'), !nu); setText($('#notesBadge'), nu > 9 ? '9+' : nu);
     if ($('#quests').classList.contains('show') && this.questKey !== JSON.stringify(st.ensureDaily())) this.fillQuests();
     if ($('#skills').classList.contains('show') && this.skillKey !== st.gems + JSON.stringify(st.skills)) this.fillSkills();
+    const xr = st.expReady();
+    setHidden($('#heroBadge'), !xr); setText($('#heroBadge'), xr); setHidden($('#expTabBadge'), !xr); setText($('#expTabBadge'), xr);
+    if ($('#hero').classList.contains('show') && this.heroTab === 'exp') {
+      if (this.expKey !== this.expStateKey()) this.fillExp();
+      else for (const h of st.heroes) if (h.where === 'expedition' && h.exp) {
+        const s = Math.ceil(st.expLeft(h)), hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60);
+        setText($(`#heroExp [data-xleft="${h.id}"]`), hh ? `${hh}h ${String(mm).padStart(2, '0')}min` : `${mm}min ${String(s % 60).padStart(2, '0')}s`);
+        $(`#heroExp [data-xbar="${h.id}"]`)?.style.setProperty('width', (1 - st.expLeft(h) / (EXPEDITIONS[h.exp.kind].hours * 3600)) * 100 + '%');
+      }
+    }
     if ($('#hero').classList.contains('show')) {
       if (this.heroKey !== this.heroStateKey()) this.fillHero();
       const hw = $('#heroBody [data-hwound]');

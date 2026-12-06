@@ -436,6 +436,7 @@ export class WorldScene {
         if (!this.walkableAt(post.x, post.y)) { post.x = f.x + (Math.random() - .5) * 60; post.y = f.y + 30; }
         const u = this.add(new Unit(color, t, post.x, post.y, G.lv?.[t] ?? 1));
         u.side = 'enemy'; u.camp = c; u.post = post; u.rivalOf = c; u.ring = COLORS[color]?.color;
+        this.fortify(u);
         u.guardPose = t !== 'archer' && Math.random() < .5; u.flip = Math.random() < .5;
         c.guards.push(u);
       }
@@ -573,11 +574,20 @@ export class WorldScene {
     return this.walkableAt(x, y) ? { x, y } : { x: p.x + (Math.random() - .5) * 60, y: p.y + 30 };
   }
   guardsOf(c) { return this.units.filter(u => u.alive && u.station === c); }
+  /** fortificação: tropa defendendo uma torre de território (sua guarnição ou a de um rival) ganha vida, defesa e ataque */
+  fortify(u) {
+    const F = TOWER.fort; u.fort = true;
+    u.stats.def += F.def;
+    u.stats.hp = Math.round(u.stats.hp * (1 + F.hp)); u.hp = u.maxHp = u.stats.hp;
+    if (u.stats.dmg) u.stats.dmg = Math.round(u.stats.dmg * (1 + F.dmg) * 10) / 10;
+    return u;
+  }
   spawnGuard(c, type, from) {
     const B = this.state.bonus(), f = from ?? this.homeFront;
     const i = this.guardsOf(c).length;
     const u = this.add(new Unit(PLAYER, type, f.x + (Math.random() - .5) * 60, f.y + Math.random() * 30, this.state.unitLevel[type], B));
     u.side = 'player'; u.station = c; u.stats.def += B.garDef;
+    this.fortify(u);
     u.post = this.guardPost(c, i);
     u.guardPose = Math.random() < .5;
     return u;

@@ -1,6 +1,6 @@
 // Estado persistente do jogador e todas as regras de economia:
 // obras com tempo, produção dos geradores, fila de treino, melhorias de unidade e salvamento.
-import { MISSIONS, DAILY } from './config.js';
+import { MISSIONS, DAILY, EXPEDITIONS, EXP_RARITY, EXP_MATS } from './config.js';
 import { BUILDINGS, UNITS, MILITARY, START, AREA, WORLD_VERSION, RECIPES, recipeCost, IRON_PRICE, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNIT_UPGRADE_COST, SKILLS, skillBonus, MYTHIC, MYTHIC_DROP, socketsOf, buildPerks, trainTimeOf, queueMaxOf, CRAFT_QUEUE, RAID, HERO, HERO_TALENTS, talentPerks, mergePerks, unitStats, afterDefense, HERO_STATS, GEAR, ASCEND, HERO_SKILLS, SANCTUARY, DUNGEON, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, STABLE_XP, MYTH_DISCOUNT, VILLAGE_MAP, VILLAGE_SHIFT } from './config.js';
 
 const SAVE_KEY = 'reino.vila.v1';
@@ -80,8 +80,8 @@ export class GameState {
   /** crescimento do herói: nível, estrelas, equipamento, potencial e traços → bônus por cima dos atributos-base */
   heroGrowth(h = this.hero) {
     const k = h.lv - 1, s = h.stars ?? 0, g = this.gearEff(h), iv = this.heroIV(h), q = k2 => (iv[k2] ?? 0) / 32;
-    const hp = HERO.grow.hp * k + .1 * s + (g.hp ?? 0) + .1 * q('hp'), dmg = HERO.grow.dmg * k + .1 * s + (g.dmg ?? 0) + .1 * q('atk');
-    const def = (g.def ?? 0) + Math.round(3 * q('def')) + (this.hasTrait(h, 'wall') ? 4 : 0);
+    const hp = HERO.grow.hp * k + HERO.star * s + (g.hp ?? 0) + .1 * q('hp'), dmg = HERO.grow.dmg * k + HERO.star * s + (g.dmg ?? 0) + .1 * q('atk');
+    const def = Math.floor(HERO.grow.def * k) + (g.def ?? 0) + Math.round(3 * q('def')) + (this.hasTrait(h, 'wall') ? 4 : 0);
     const spd = .1 * q('spd') + (this.hasTrait(h, 'swift') ? .12 : 0) + (g.spd ?? 0), cdr = .1 * q('agi') + (g.cdr ?? 0);
     return { hp, dmg, def, spd, cdr };
   }
@@ -96,13 +96,60 @@ export class GameState {
     for (const k of ['crit', 'dodge', 'lifesteal', 'thorns', 'regen']) if (G[k]) s[k] = (s[k] ?? 0) + G[k];
     return s;
   }
-  heroLead(h = this.hero) { return HERO.lead(h.lv) + (this.gearEff(h).lead ?? 0) + Math.floor(4 * (this.heroIV(h).lead ?? 0) / 32) + (this.hasTrait(h, 'born') ? 5 : 0); }
+  heroLead(h = this.hero) { return Math.min(HERO.maxMarch, this.heroLeadRaw(h)); }
+  /** liderança sem o teto de 20 (para mostrar quanto sobra) */
+  heroLeadRaw(h = this.hero) { return HERO.lead(h.lv) + (this.gearEff(h).lead ?? 0) + Math.floor(4 * (this.heroIV(h).lead ?? 0) / 32) + (this.hasTrait(h, 'born') ? 5 : 0); }
   /** potencial (1–32 por atributo), sorteado uma vez pela raridade */
   heroIV(h = this.hero) {
     if (!h.iv) { const [lo, hi] = RARITY[this.heroDef(h).rarity].iv; h.iv = Object.fromEntries(HERO_STATS.map(x => [x.k, lo + Math.floor(Math.random() * (hi - lo + 1))])); }
     return h.iv;
   }
   heroWounded(h = this.hero) { return h.woundUntil > this.now; }
+  /* ---------- expedições (tempo real, Date.now: continuam com o jogo fechado) ---------- */
+  expCheck(h, kind) {
+    if (!h || h === NO_HERO) return 'Recrute um herói na Taverna';
+    if (!EXPEDITIONS[kind]) return 'Expedição desconhecida';
+    if (h.where === 'expedition') return 'Este herói já está numa expedição';
+    if (h.where === 'march') return 'Este herói está numa marcha';
+    if (h.where === 'sanct') return 'Este herói está treinando no Santuário';
+    if (this.heroWounded(h)) return 'Herói ferido: espere ele se recuperar';
+    return '';
+  }
+  sendExpedition(h, kind) {
+    const why = this.expCheck(h, kind); if (why) return why;
+    const now = Date.now();
+    h.exp = { kind, start: now, end: now + EXPEDITIONS[kind].hours * 3600e3 };
+    h.where = 'expedition'; this.syncHeroes();
+    this.mission('expedition', 1);
+    return '';
+  }
+  /** segundos até voltar · já voltou? · quantos esperando a coleta */
+  expLeft(h) { return h?.exp ? Math.max(0, (h.exp.end - Date.now()) / 1000) : 0; }
+  expDone(h) { return h?.where === 'expedition' && !!h.exp && Date.now() >= h.exp.end; }
+  expReady() { return this.heroes.filter(h => this.expDone(h)).length; }
+  /** multiplicador do prêmio: raridade e nível do herói */
+  expMult(h) { return (EXP_RARITY[this.heroDef(h).rarity] ?? 1) * (1 + .04 * (h.lv - 1)); }
+  /** prêmio garantido (para mostrar antes de mandar) */
+  expPreview(h, kind) {
+    const E = EXPEDITIONS[kind], k = this.expMult(h), o = {};
+    for (const [r, v] of Object.entries(E.res)) o[r] = Math.round(v * k);
+    if (E.crystal) o.crystal = Math.round(E.crystal * k);
+    return { res: o, mats: Math.round(E.mats * k), xp: Math.round(E.xp * (1 + .04 * (h.lv - 1))) };
+  }
+  claimExpedition(h) {
+    if (!this.expDone(h)) return null;
+    const E = EXPEDITIONS[h.exp.kind], P = this.expPreview(h, h.exp.kind), k = this.expMult(h), loot = {};
+    for (const [r, v] of Object.entries(P.res)) loot[r] = Math.round(v * (.85 + Math.random() * .3));
+    for (let i = 0; i < P.mats; i++) { const m = EXP_MATS[Math.floor(Math.random() * EXP_MATS.length)]; loot[m] = (loot[m] ?? 0) + 1; }
+    for (const [r, p] of Object.entries(E.rare)) if (Math.random() < Math.min(.95, p * k)) loot[r] = (loot[r] ?? 0) + 1;
+    for (const [r, v] of Object.entries(loot)) this.res[r] = (this.res[r] ?? 0) + v;
+    h.where = 'home'; h.exp = null; this.syncHeroes();
+    this.addHeroXp(P.xp, h);
+    this.emit('expClaim', { h, loot, xp: P.xp });
+    return { loot, xp: P.xp };
+  }
+  /** chama de volta antes da hora: volta sem prêmio */
+  recallExpedition(h) { if (h?.where !== 'expedition') return; h.where = 'home'; h.exp = null; this.syncHeroes(); }
   /** tempo ferido: o Mosteiro de maior nível encurta */
   woundTime() { const m = Math.max(0, ...this.buildings.filter(b => b.type === 'monastery').map(b => b.level)); return Math.round(HERO.wound * (1 - HERO.woundCut[m])); }
   woundHero(h = this.hero) { h.woundUntil = this.now + this.woundTime(); h.where = 'home'; this.syncHeroes(); this.emit('heroWounded', { until: h.woundUntil, h }); }
@@ -128,7 +175,7 @@ export class GameState {
   /** tropas na marcha sem contar o herói */
   marchTroops(counts) { return Object.entries(counts).reduce((s, [t, n]) => s + (t === 'hero' ? 0 : n), 0); }
   /** quantas tropas a marcha pode levar: Liderança do herói (se ele for junto) ou a de um capitão comum */
-  marchCap(counts, h = this.hero) { return counts.hero ? this.heroLead(h) : HERO.leadNoHero; }
+  marchCap(counts, h = this.hero) { return Math.min(HERO.maxMarch, counts.hero ? this.heroLead(h) : HERO.leadNoHero); }
   /** bônus da marcha: árvore + prédios + talentos e aura do herói que lidera + crescimento dele */
   marchBonus(counts, h = this.hero) {
     const B = this.bonus();
@@ -338,7 +385,7 @@ export class GameState {
     let seed = [...day].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) ^ ((this.slot ?? 0) * 977);
     const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
     const lv = this.castleLevel, tier = lv >= 2 ? 1 : 0, k = 1 + .5 * (lv - 1);
-    const pool = Object.keys(MISSIONS).filter(id => { const m = MISSIONS[id]; return (!m.castle || lv >= m.castle) && (!m.needs || this.buildings.some(b => b.type === m.needs && b.level > 0)); });
+    const pool = Object.keys(MISSIONS).filter(id => { const m = MISSIONS[id]; return (!m.castle || lv >= m.castle) && (!m.heroes || this.heroes.length) && (!m.needs || this.buildings.some(b => b.type === m.needs && b.level > 0)); });
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
     this.daily = { day, chest: false, list: pool.slice(0, DAILY.count).map(id => ({ id, goal: MISSIONS[id].goal[tier], n: 0, done: false, claimed: false,
       reward: Object.fromEntries(Object.entries(MISSIONS[id].reward).map(([r, v]) => [r, r === 'gems' || r === 'seal' ? v : Math.round(v * k)])) })) };
@@ -579,6 +626,10 @@ export class GameState {
   tick(dt) {
     this.now += dt;
     this.syncHeroes();
+    for (const h of this.heroes) if (h.exp && !h.exp.noted && Date.now() >= h.exp.end) {
+      h.exp.noted = true;
+      this.notify('🧭', `${this.heroDef(h).name} voltou da ${EXPEDITIONS[h.exp.kind].name} — colete o prêmio em Heróis › Expedições`, 'gold');
+    }
     const now = this.now;
     for (const b of this.buildings) {
       const def = BUILDINGS[b.type];

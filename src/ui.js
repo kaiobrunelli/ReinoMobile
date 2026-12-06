@@ -1,6 +1,6 @@
 // HUD em DOM com as peças de interface do Tiny Swords: recursos, painéis de prédio/acampamento,
 // loja de construção, melhorias de tropa (Nv 1–3), envio de marcha e minimapa do mundo.
-import { QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT,
+import { TOWER, EXPEDITIONS, EXP_MATS, QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT,
   BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag } from './config.js';
 import { A } from './assets.js';
 import { mix } from './sound.js';
@@ -126,6 +126,16 @@ export class HUD {
     $('#troopsList').addEventListener('pointerleave', () => { if (this.tipId?.startsWith('tr:')) this.hideSkillTip(); });
     $('#troopsList').addEventListener('click', e => { if (e.target.closest('[data-trow="hero"]')) { this.hideSkillTip(); this.openHero(); } });
     // janela do herói: aprender talento / redistribuir
+    $('#heroExp').addEventListener('click', e => {
+      const st = this.g.state, s = e.target.closest('[data-xsend]'), c = e.target.closest('[data-xclaim]'), r = e.target.closest('[data-xrecall]');
+      if (s) { const [id, k] = s.dataset.xsend.split(':'), h = st.heroById(+id), why = st.sendExpedition(h, k);
+        if (why) this.notice(why, 'red'); else { game.marchSfx?.play?.(); this.notice(`🧭 ${HEROES[h.def].name} partiu: ${EXPEDITIONS[k].name} (${EXPEDITIONS[k].hours}h)`, 'blue'); }
+        this.expLast = null; this.fillExp(); this.fillRoster(); return; }
+      if (c) { const h = st.heroById(+c.dataset.xclaim), out = st.claimExpedition(h);
+        if (out) { game.doneSfx?.play(); this.expLast = { name: HEROES[h.def].name, ...out }; }
+        this.fillExp(); this.fillRoster(); return; }
+      if (r) { const h = st.heroById(+r.dataset.xrecall); if (confirm(`Chamar ${HEROES[h.def].name} de volta agora? Ele volta sem prêmio.`)) { st.recallExpedition(h); this.fillExp(); this.fillRoster(); } }
+    });
     $('#heroBody').addEventListener('click', e => {
       const st = this.g.state, t = e.target.closest('[data-talent]');
       if (t) { const why = st.learnTalent(t.dataset.talent); if (why) this.notice(why, 'red'); else { game.doneSfx?.play(); this.fillHero(); } return; }
@@ -619,7 +629,8 @@ export class HUD {
     const status = !has ? '<span class="bad">Nenhum herói · recrute na Taverna</span>'
       : st.heroWounded() ? `<span class="bad">🩹 Ferido · volta em <b data-hwound>${mmss(left)}</b></span>`
       : h.where === 'sanct' ? '<span class="mid">🌙 Treinando no Santuário</span>'
-      : h.where === 'march' ? '<span class="mid">⚔ Liderando uma marcha</span>' : '<span class="ok">✓ Pronto na vila</span>';
+      : h.where === 'march' ? '<span class="mid">⚔ Liderando uma marcha</span>'
+      : h.where === 'expedition' ? (st.expDone(h) ? '<span class="ok">🧭 Voltou da expedição · colete em Expedições</span>' : '<span class="mid">🧭 Em expedição</span>') : '<span class="ok">✓ Pronto na vila</span>';
     const cap = st.heroCap(), max = h.lv >= cap, need = HERO.xpNeed(h.lv), free = st.heroPointsFree(), A = h.stars < st.heroMaxStars(h) ? st.ascendCost(h) : null, aWhy = st.ascendCheck();
     const row = (k, v) => `<div class="hstat"><span>${k}</span><b>${v}</b></div>`;
     $('#heroBody').innerHTML = `
@@ -631,7 +642,7 @@ export class HUD {
         <small class="hero-xp__txt">${max ? 'Nível máximo: faça a Ascensão (mais abaixo)' : `XP ${h.xp} / ${need} · vença batalhas liderando a marcha`}</small>
         <p class="hero-status">${status}</p>
         <div class="hero-stats">
-          ${row(`<img class="uic" src="${UIC('command')}" alt="">Liderança`, `${st.heroLead()} tropas`)}
+          ${row(`<img class="uic" src="${UIC('command')}" alt="">Liderança`, `${st.heroLead()} tropas${st.heroLeadRaw() > HERO.maxMarch ? ' (máx.)' : ''}`)}
           ${row(`<img class="uic" src="${UIC('hp')}" alt="">Vida`, u.hp)}${u.heal ? row(`<img class="uic" src="${UIC('potion_red')}" alt="">Cura`, Math.round(u.heal)) : row(`<img class="uic" src="${UIC('atk')}" alt="">Ataque`, Math.round(u.dmg))}${row(`<img class="uic" src="${UIC('def')}" alt="">Defesa`, u.def)}
           ${row(`<img class="uic" src="${UIC('potion_red2')}" alt="">Tempo ferido`, mmss(st.woundTime()))}
         </div>
@@ -688,7 +699,7 @@ export class HUD {
   fillRoster() {
     const st = this.g.state, sel = st.hero, rank = h => RARITY_ORDER.indexOf(HEROES[h.def].rarity) * 1000 + h.lv;
     $('#heroRoster').innerHTML = [...st.heroes].sort((a, b) => rank(b) - rank(a)).map(h => {
-      const D = HEROES[h.def], ic = h.where === 'march' ? '⚔' : h.where === 'sanct' ? '🌙' : st.heroWounded(h) ? '🩹' : '';
+      const D = HEROES[h.def], ic = h.where === 'march' ? '⚔' : h.where === 'sanct' ? '🌙' : h.where === 'expedition' ? (st.expDone(h) ? '🎁' : '🧭') : st.heroWounded(h) ? '🩹' : '';
       return `<button class="hrc rar-b--${D.rarity}${h.id === sel.id ? ' is-on' : ''}" data-hsel="${h.id}" title="${D.name} · ${RARITY[D.rarity].name}">
         ${this.heroPortrait(h, 54, 'pt hrc__pt')}<b>${heroShort(h.def)}</b><small>Nv ${h.lv}${h.stars ? ' ' + '★'.repeat(h.stars) : ''}</small>${ic ? `<i>${ic}</i>` : ''}</button>`;
     }).join('') + `<button class="hrc hrc--add" data-gotavern title="Recrutar heróis na Taverna"><span>🍺</span><b>Recrutar</b><small>na Taverna</small></button>`;
@@ -817,8 +828,40 @@ export class HUD {
   setHeroTab(t) {
     this.heroTab = t;
     document.querySelectorAll('#heroTabs [data-htab]').forEach(b => b.classList.toggle('is-on', b.dataset.htab === t));
-    $('#heroFicha').hidden = t !== 'ficha'; $('#heroBody').hidden = t === 'ficha';
+    $('#heroFicha').hidden = t !== 'ficha'; $('#heroBody').hidden = t !== 'cmd'; $('#heroExp').hidden = t !== 'exp';
+    if (t === 'exp') this.fillExp();
   }
+  /* ---------- expedições ---------- */
+  fillExp() {
+    const st = this.g.state, mmss = s => { s = Math.ceil(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${String(m).padStart(2, '0')}min` : `${m}min ${String(s % 60).padStart(2, '0')}s`; };
+    const cards = Object.entries(EXPEDITIONS).map(([k, E]) => `
+      <div class="xcard"><img src="${QIC(E.icon)}" alt=""><div><b>${E.name} <i>${E.hours}h</i></b><small>${E.txt}</small>
+        <small class="xcard__rare">${E.mats} materiais de covil${E.crystal ? ` · ${E.crystal} cristal` : ''}${E.rare.star ? ' · chance de Fragmento Estelar' : ''}${E.rare.abyss ? ' e Núcleo Abissal' : ''}${E.rare.seal ? ` · ${Math.round(E.rare.seal * 100)}% de Selo` : ''}</small></div></div>`).join('');
+    const rows = !st.heroes.length ? '<p class="hero-note">Nenhum herói ainda: recrute na Taverna.</p>' : st.heroes.map(h => {
+      const D = HEROES[h.def], done = st.expDone(h), away = h.where === 'expedition';
+      let side;
+      if (done) side = `<button class="sbtn xbtn--claim" data-xclaim="${h.id}">🎁 Coletar</button>`;
+      else if (away) { const E = EXPEDITIONS[h.exp.kind], k = 1 - st.expLeft(h) / (E.hours * 3600);
+        side = `<div class="xprog"><small>${E.name} · volta em <b data-xleft="${h.id}">${mmss(st.expLeft(h))}</b></small><div class="xbar"><i data-xbar="${h.id}" style="width:${k * 100}%"></i></div>
+          <button class="link" data-xrecall="${h.id}" title="Volta agora, sem prêmio">chamar de volta</button></div>`; }
+      else { const why = st.expCheck(h, 'short');
+        side = why ? `<small class="bad">${why}</small>` : `<div class="xbtns">${Object.entries(EXPEDITIONS).map(([k, E]) => { const P = st.expPreview(h, k);
+          return `<button class="sbtn xbtn" data-xsend="${h.id}:${k}" title="${E.name}: ~${P.res.gold} ouro, ${P.res.wood} madeira, ${P.res.meat} carne, ${P.mats} materiais${P.res.crystal ? `, ${P.res.crystal} cristal` : ''} · +${P.xp} XP"><img src="${QIC(E.icon)}" alt="">${E.hours}h</button>`; }).join('')}</div>`; }
+      return `<div class="xrow${done ? ' is-done' : away ? ' is-away' : ''}">
+        ${this.heroPortrait(h, 56)}
+        <div class="xrow__info"><b>${D.name}</b><small><span class="rar--${D.rarity}">${RARITY[D.rarity].name}</span> · Nv ${h.lv} · prêmio ×${st.expMult(h).toFixed(2)}</small></div>
+        ${side}</div>`;
+    }).join('');
+    const last = this.expLast;
+    $('#heroExp').innerHTML = `
+      <p class="hero-note">Herói parado na vila pode sair em expedição. O tempo corre mesmo com o jogo fechado; quanto maior a raridade e o nível, maior o prêmio. Na volta ele ganha XP.</p>
+      ${last ? `<div class="xlast"><b>🎁 ${last.name} voltou com:</b><div class="rtiles">${rewardTiles(last.loot)}</div><small>+${last.xp} XP</small></div>` : ''}
+      <div class="xcards">${cards}</div>
+      <div class="xlist">${rows}</div>`;
+    this.collectPortraits($('#heroExp'));
+    this.expKey = this.expStateKey();
+  }
+  expStateKey() { const st = this.g.state; return st.heroes.map(h => h.id + h.where + st.expDone(h) + st.heroWounded(h) + h.lv).join('|') + '|' + !!this.expLast; }
   heroStateKey() { const st = this.g.state, h = st.hero; return [st.heroSel, st.heroes.length, h.where, st.items.length, JSON.stringify(st.frags), h.lv, h.xp, JSON.stringify(h.talents), h.stars, JSON.stringify(h.gear), !!st.sanct, MATERIALS.map(k => st.res[k]).join(','), st.heroWounded(), st.army.hero, st.away.hero, st.unitLevel.hero].join('|'); }
   /** quantos pedidos dessa receita cabem na fila e dá para pagar agora */
   craftMax(r, id) {
@@ -1534,7 +1577,8 @@ export class HUD {
       : `<span class="mid">sem herói: um capitão leva só ${HERO.leadNoHero} tropas</span>`);
     const B = st.marchBonus(this.marchCounts, H);
     const mine = MILITARY.reduce((s, t) => { const u = t === 'hero' ? st.heroStats(H, B) : unitStats(t, st.unitLevel[t], B); return s + this.marchCounts[t] * (u.hp * (1 + u.def / 20) + (u.dmg ?? u.heal) * 6 / u.cd * UNITS[t].cd); }, 0);
-    const foe = Object.entries(this.g.world.campGuardCounts(c)).reduce((s, [t, n]) => { const u = unitStats(t, c.def.ulv); return s + n * (u.hp * (1 + u.def / 20) + (u.dmg ?? u.heal) * 6); }, 0) + c.def.hp * .5;
+    const F = c.rivalTower && c.building === c.rivalTower ? TOWER.fort : { hp: 0, def: 0, dmg: 0 };   // torre de jogador: guardas fortificados
+    const foe = Object.entries(this.g.world.campGuardCounts(c)).reduce((s, [t, n]) => { const u = unitStats(t, c.def.ulv); return s + n * (u.hp * (1 + F.hp) * (1 + (u.def + F.def) / 20) + (u.dmg ?? u.heal) * (1 + F.dmg) * 6); }, 0) + c.def.hp * .5;
     const k = mine / foe;
     $('#marchPower').innerHTML = `Sua força <b>${Math.round(mine)}</b> × Inimigo <b>${Math.round(foe)}</b> — `
       + (k >= 1.4 ? '<span class="ok">vitória provável</span>' : k >= .9 ? '<span class="mid">luta equilibrada</span>' : '<span class="bad">arriscado</span>');
@@ -1565,6 +1609,16 @@ export class HUD {
     setHidden($('#notesBadge'), !nu); setText($('#notesBadge'), nu > 9 ? '9+' : nu);
     if ($('#quests').classList.contains('show') && this.questKey !== JSON.stringify(st.ensureDaily())) this.fillQuests();
     if ($('#skills').classList.contains('show') && this.skillKey !== st.gems + JSON.stringify(st.skills)) this.fillSkills();
+    const xr = st.expReady();
+    setHidden($('#heroBadge'), !xr); setText($('#heroBadge'), xr); setHidden($('#expTabBadge'), !xr); setText($('#expTabBadge'), xr);
+    if ($('#hero').classList.contains('show') && this.heroTab === 'exp') {
+      if (this.expKey !== this.expStateKey()) this.fillExp();
+      else for (const h of st.heroes) if (h.where === 'expedition' && h.exp) {
+        const s = Math.ceil(st.expLeft(h)), hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60);
+        setText($(`#heroExp [data-xleft="${h.id}"]`), hh ? `${hh}h ${String(mm).padStart(2, '0')}min` : `${mm}min ${String(s % 60).padStart(2, '0')}s`);
+        $(`#heroExp [data-xbar="${h.id}"]`)?.style.setProperty('width', (1 - st.expLeft(h) / (EXPEDITIONS[h.exp.kind].hours * 3600)) * 100 + '%');
+      }
+    }
     if ($('#hero').classList.contains('show')) {
       if (this.heroKey !== this.heroStateKey()) this.fillHero();
       const hw = $('#heroBody [data-hwound]');

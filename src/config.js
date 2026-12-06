@@ -149,19 +149,19 @@ export const UNITS = {
   pawn:    { label: 'Peão', hp: 60, speed: 96, sight: 200, def: 0 },
   warrior: { label: 'Guerreiro', hp: 160, speed: 86, sight: 400, dmg: 20, def: 4, range: 60,  cd: 0.9, hit: 2, role: 'melee',
              cost: { meat: 20, gold: 10 }, house: 1, building: 'barracks', desc: 'Linha de frente resistente.' },
-  lancer:  { label: 'Lanceiro',  hp: 190, speed: 80, sight: 400, dmg: 27, def: 5, range: 86,  cd: 1.2, hit: 1, role: 'melee',
+  lancer:  { label: 'Lanceiro',  hp: 230, speed: 80, sight: 400, dmg: 30, def: 6, range: 86,  cd: 1.2, hit: 1, role: 'melee',
              cost: { meat: 30, gold: 25 }, house: 2, building: 'barracks', desc: 'Golpe longo, ataca em 5 direções.' },
-  archer:  { label: 'Arqueiro',  hp: 85,  speed: 88, sight: 440, dmg: 13, def: 1, range: 320, cd: 1.4, hit: 6, role: 'ranged',
+  archer:  { label: 'Arqueiro',  hp: 95,  speed: 88, sight: 440, dmg: 16, def: 1, range: 320, cd: 1.3, hit: 6, role: 'ranged',
              cost: { meat: 15, wood: 20 }, house: 1, building: 'archery', desc: 'Ataca de longe com flechas.' },
-  monk:    { label: 'Monge',     hp: 75,  speed: 82, sight: 400, heal: 26, def: 1, range: 250, cd: 2.0, hit: 6, role: 'healer',
+  monk:    { label: 'Monge',     hp: 90,  speed: 82, sight: 400, heal: 26, def: 1, range: 250, cd: 2.0, hit: 6, role: 'healer',
              cost: { meat: 25, gold: 25 }, house: 2, building: 'monastery', desc: 'Cura os aliados feridos.' },
   // splash: raio (px) em volta do alvo que também leva metade do dano
-  wizard:  { label: 'Mago',      hp: 70,  speed: 82, sight: 440, dmg: 24, def: 1, range: 300, cd: 1.9, hit: 2, role: 'magic', splash: 80,
+  wizard:  { label: 'Mago',      hp: 80,  speed: 82, sight: 440, dmg: 28, def: 1, range: 300, cd: 1.9, hit: 2, role: 'magic', splash: 80,
              cost: { meat: 25, gold: 30, arcane: 1 }, house: 2, building: 'wizardhouse', desc: 'Raio mágico de longe; atinge também quem está perto do alvo. Cada Mago gasta 1 Gema arcana.' },
   knight:  { label: 'Cavaleiro de Aço', hp: 340, speed: 80, sight: 400, dmg: 36, def: 9, range: 64, cd: 1.0, hit: 2, role: 'melee',
              cost: { steel: 2, plank: 2, meat: 30 }, house: 3, building: 'barracks', needs: 'forge', desc: 'Armadura de aço: muita vida e defesa, golpe pesado. Treinado no Quartel depois que a Ferraria existe.' },
   // unique: só pode existir um (na vila, em marcha ou na fila)
-  hero:    { label: 'Herói', hp: 650, speed: 112, sight: 460, dmg: 48, def: 10, range: 90, cd: 1.1, hit: 2, role: 'melee', unique: true,
+  hero:    { label: 'Herói', hp: 380, speed: 112, sight: 460, dmg: 25, def: 5, range: 90, cd: 1.1, hit: 2, role: 'melee', unique: true,
              cost: { gold: 400, meat: 80, steel: 3 }, house: 0, building: 'stable', desc: 'Comandante da marcha. Cada herói da coleção tem atributos, habilidades e traços próprios.' },
 };
 // monstros: só aparecem nos covis do mundo (não treinam na vila)
@@ -464,6 +464,8 @@ export const TOWERS = [
 export const TOWER = {
   rearm: 120,                              // torre perdida: os inimigos reocupam depois disso (segundos)
   ownHp: level => 600 + 200 * level,       // vida da sua torre (contra-ataques)
+  // fortificação: quem DEFENDE uma torre de território (a sua guarnição e a dos rivais) luta atrás das muralhas
+  fort: { hp: .30, def: 4, dmg: .10 },
 };
 
 /* contra-ataques: de tempos em tempos um acampamento manda tropas contra uma torre sua.
@@ -474,7 +476,7 @@ export const RAID = {
   army: level => ({ warrior: 1 + level, archer: Math.max(0, level - 1), lancer: level >= 3 ? 1 : 0 }),
   ulv: level => Math.min(3, Math.ceil(level / 2)),
   gems: level => 1 + Math.floor(level / 2),   // prêmio por repelir
-  garrisonMax: 10,
+  garrisonMax: 20,
 };
 /* cristais arcanos nos campos do mundo: um clique coleta, brotam de novo depois de "respawn" segundos */
 export const CRYSTAL = { respawn: 150, amount: level => level >= 3 ? 2 : 1 };   // pelo nível do território
@@ -508,10 +510,12 @@ export function buildPerks(buildings) {
 export const HERO = {
   maxLevel: 10,                                  // a Ascensão (fase 3) libera os próximos níveis
   xpNeed: lv => Math.round(120 * lv ** 1.6),    // XP para passar do nível lv
-  lead: lv => 14 + 3 * lv,                       // Liderança: Nv 1 = 17 · Nv 10 = 44 tropas
-  leadNoHero: 12,                                // marcha sem herói
-  fullAt: 20,                                    // talentos no máximo com 20+ tropas na marcha
-  grow: { hp: .06, dmg: .05 },                   // por nível do herói acima do 1
+  lead: lv => 11 + lv,                           // Liderança: Nv 1 = 12 · Nv 9 = 20 (itens e traços chegam antes)
+  leadNoHero: 10,                                // marcha sem herói
+  maxMarch: 20,                                  // nenhuma marcha leva mais que 20 tropas (nem a guarnição de uma torre)
+  fullAt: 16,                                    // talentos no máximo com 16+ tropas na marcha
+  grow: { hp: .12, dmg: .10, def: .25 },         // por nível acima do 1: +12% vida e +10% ataque do valor-base, +1 defesa a cada 4 níveis
+  star: .15,                                     // cada estrela de Ascensão: +15% vida e ataque
   wound: 300,                                    // segundos ferido (sem Mosteiro)
   woundCut: [0, .2, .35, .5],                    // quanto o Mosteiro (Nv 1–3) encurta
   xpKill: lv => 6 * lv,                          // por inimigo derrotado na marcha do herói
@@ -601,14 +605,14 @@ export const MATERIALS = ['bone', 'hide', 'shadow', 'shell', 'horn', 'star', 'ab
    hp/dmg = % · def/lead = valor · relíquias míticas mudam uma habilidade */
 export const GEAR_SLOTS = { weapon: ['🗡', 'Arma', 'swords'], armor: ['🛡', 'Armadura', 'helmet'], banner: ['🚩', 'Estandarte', 'scroll_blue'], relic: ['✨', 'Relíquia mítica', 'star_gem'] };
 export const GEAR = {
-  boneSword:   { slot: 'weapon', icon: 'dagger', name: 'Espada de Osso',      at: 'forge',  cost: { bone: 6, steel: 4 },                eff: { dmg: .10 } },
-  goblinBlade: { slot: 'weapon', icon: 'sword_gem', name: 'Lâmina Goblin',       at: 'forge',  cost: { hide: 8, shadow: 4, steel: 8 },     eff: { dmg: .20 } },
-  bossAxe:     { slot: 'weapon', icon: 'axe', name: 'Machado do Chefe',    at: 'forge',  cost: { horn: 6, shell: 6, steel: 15 },     eff: { dmg: .35 } },
-  boneMail:    { slot: 'armor', icon: 'shield_wood',  name: 'Couraça de Osso',     at: 'forge',  cost: { bone: 6, plank: 6 },                eff: { hp: .12 } },
-  shadowCloak: { slot: 'armor', icon: 'helmet_red',  name: 'Manto Sombrio',       at: 'forge',  cost: { shadow: 8, hide: 6 },               eff: { hp: .20, def: 3 } },
-  shellPlate:  { slot: 'armor', icon: 'shield_lion',  name: 'Placas de Casco',     at: 'forge',  cost: { shell: 10, steel: 10 },             eff: { hp: .35, def: 6 } },
-  hideBanner:  { slot: 'banner', icon: 'scroll_blue', name: 'Estandarte de Couro', at: 'forge',  cost: { hide: 6, wood: 200 },               eff: { lead: 4 } },
-  royalBanner: { slot: 'banner', icon: 'scroll_magic', name: 'Estandarte Real',     at: 'forge',  cost: { horn: 4, shadow: 6, gold: 800 },    eff: { lead: 10 } },
+  boneSword:   { slot: 'weapon', icon: 'dagger', name: 'Espada de Osso',      at: 'forge',  cost: { bone: 6, steel: 4 },                eff: { dmg: .15 } },
+  goblinBlade: { slot: 'weapon', icon: 'sword_gem', name: 'Lâmina Goblin',       at: 'forge',  cost: { hide: 8, shadow: 4, steel: 8 },     eff: { dmg: .30 } },
+  bossAxe:     { slot: 'weapon', icon: 'axe', name: 'Machado do Chefe',    at: 'forge',  cost: { horn: 6, shell: 6, steel: 15 },     eff: { dmg: .50 } },
+  boneMail:    { slot: 'armor', icon: 'shield_wood',  name: 'Couraça de Osso',     at: 'forge',  cost: { bone: 6, plank: 6 },                eff: { hp: .18 } },
+  shadowCloak: { slot: 'armor', icon: 'helmet_red',  name: 'Manto Sombrio',       at: 'forge',  cost: { shadow: 8, hide: 6 },               eff: { hp: .30, def: 3 } },
+  shellPlate:  { slot: 'armor', icon: 'shield_lion',  name: 'Placas de Casco',     at: 'forge',  cost: { shell: 10, steel: 10 },             eff: { hp: .50, def: 6 } },
+  hideBanner:  { slot: 'banner', icon: 'scroll_blue', name: 'Estandarte de Couro', at: 'forge',  cost: { hide: 6, wood: 200 },               eff: { lead: 3, hp: .05 } },
+  royalBanner: { slot: 'banner', icon: 'scroll_magic', name: 'Estandarte Real',     at: 'forge',  cost: { horn: 4, shadow: 6, gold: 800 },    eff: { lead: 5, dmg: .10, hp: .10 } },
   moonCrown:   { slot: 'relic', icon: 'crown_jewel',  name: 'Coroa das Mil Luas',  at: 'mythic', cost: { star: 3, abyss: 1, arcane: 20, gold: 3000, steel: 30 }, eff: { sanct: .5, rally: 1 },
                  txt: 'Treino no Santuário com +50% de XP · o Estandarte do Rei cura o dobro' },
   starLance:   { slot: 'relic', icon: 'staff',  name: 'Lança Estelar',       at: 'mythic', cost: { star: 5, horn: 6, steel: 40, gold: 2500 }, eff: { dmg: .10, charge: 1 },
@@ -672,7 +676,7 @@ export const HERO_STATS = [
   { k: 'hp',   name: 'Vida',       short: 'VIDA', max: 3200 },
   { k: 'atk',  name: 'Ataque',     short: 'ATQ',  max: 260 },
   { k: 'def',  name: 'Defesa',     short: 'DEF',  max: 40 },
-  { k: 'lead', name: 'Liderança',  short: 'LID',  max: 150 },
+  { k: 'lead', name: 'Liderança',  short: 'LID',  max: 20 },
   { k: 'spd',  name: 'Velocidade', short: 'VEL',  max: 140 },
   { k: 'agi',  name: 'Agilidade',  short: 'AGI',  max: 150 },
 ];
@@ -703,31 +707,31 @@ export const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary', 'mythic'];
    base = atributos de partida · skills = habilidades na ordem em que liberam (Nv 1, Nv 5, 1ª ★) · aura = assinatura (Lendário+) */
 export const HEROES = {
   brunna:  { name: 'Brunna Escudo-de-Ferro', title: 'Guerreira',          rarity: 'common',    cls: 'Infantaria', role: 'melee',
-             look: { type: 'warrior', color: 'red', scale: 1.3, hit: 2 },    base: { hp: 720, dmg: 36, def: 12, range: 62, cd: 1.0, speed: 90 },  skills: ['rally', 'duel'] },
+             look: { type: 'warrior', color: 'red', scale: 1.3, hit: 2 },    base: { hp: 380, dmg: 18, def: 6, range: 62, cd: 1.0, speed: 90 },  skills: ['rally', 'duel'] },
   pip:     { name: 'Pip Flecha-Ligeira',     title: 'Arqueiro Novato',    rarity: 'common',    cls: 'Arqueria',   role: 'ranged',
-             look: { type: 'archer', color: 'yellow', scale: 1.25, hit: 6 }, base: { hp: 380, dmg: 32, def: 4, range: 340, cd: 1.3, speed: 96 }, skills: ['volley', 'rally'] },
+             look: { type: 'archer', color: 'yellow', scale: 1.25, hit: 6 }, base: { hp: 200, dmg: 17, def: 2, range: 340, cd: 1.3, speed: 96 }, skills: ['volley', 'rally'] },
   aldren:  { name: 'Sir Aldren',             title: 'Cavaleiro Montado',  rarity: 'rare',      cls: 'Cavalaria',  role: 'melee',
-             look: { type: 'hero', color: 'blue', scale: 1, hit: 2 },        base: { hp: 650, dmg: 48, def: 10, range: 90, cd: 1.1, speed: 112 }, skills: ['rally', 'charge', 'duel'] },
+             look: { type: 'hero', color: 'blue', scale: 1, hit: 2 },        base: { hp: 380, dmg: 25, def: 5, range: 90, cd: 1.1, speed: 112 }, skills: ['rally', 'charge', 'duel'] },
   kael:    { name: 'Kael Lâmina-Rubra',      title: 'Duelista',           rarity: 'rare',      cls: 'Infantaria', role: 'melee',
-             look: { type: 'warrior', color: 'black', scale: 1.3, hit: 2 },  base: { hp: 600, dmg: 54, def: 8, range: 62, cd: .9, speed: 100 },  skills: ['duel', 'charge', 'warcry'] },
+             look: { type: 'warrior', color: 'black', scale: 1.3, hit: 2 },  base: { hp: 330, dmg: 28, def: 4, range: 62, cd: .9, speed: 100 },  skills: ['duel', 'charge', 'warcry'] },
   celeste: { name: 'Irmã Celeste',           title: 'Monja da Aurora',    rarity: 'rare',      cls: 'Magia',      role: 'healer',
-             look: { type: 'monk', color: 'purple', scale: 1.3, hit: 6 },    base: { hp: 480, heal: 34, dmg: 0, def: 4, range: 260, cd: 1.6, speed: 90 }, skills: ['rally', 'warcry', 'volley'] },
+             look: { type: 'monk', color: 'purple', scale: 1.3, hit: 6 },    base: { hp: 260, heal: 19, dmg: 0, def: 2, range: 260, cd: 1.6, speed: 90 }, skills: ['rally', 'warcry', 'volley'] },
   sombra:  { name: 'Sombra',                 title: 'Ceifador',           rarity: 'rare',      cls: 'Infantaria', role: 'melee',
-             look: { type: 'reaper', color: 'blue', scale: 1.35, hit: 2 },   base: { hp: 470, dmg: 60, def: 5, range: 64, cd: 1.0, speed: 126 }, skills: ['charge', 'duel', 'warcry'] },
+             look: { type: 'reaper', color: 'blue', scale: 1.35, hit: 2 },   base: { hp: 280, dmg: 30, def: 3, range: 64, cd: 1.0, speed: 126 }, skills: ['charge', 'duel', 'warcry'] },
   lyra:    { name: 'Lyra Olho-de-Falcão',    title: 'Arqueira de Elite',  rarity: 'epic',      cls: 'Arqueria',   role: 'ranged',
-             look: { type: 'archer', color: 'purple', scale: 1.3, hit: 6 },  base: { hp: 440, dmg: 46, def: 5, range: 380, cd: 1.15, speed: 100 }, skills: ['volley', 'rally', 'warcry'] },
+             look: { type: 'archer', color: 'purple', scale: 1.3, hit: 6 },  base: { hp: 240, dmg: 24, def: 3, range: 380, cd: 1.15, speed: 100 }, skills: ['volley', 'rally', 'warcry'] },
   thorne:  { name: 'Thorne',                 title: 'Arquimago',          rarity: 'epic',      cls: 'Magia',      role: 'magic',
-             look: { type: 'wizard', color: 'blue', scale: 1.3, hit: 2 },    base: { hp: 430, dmg: 52, def: 4, range: 330, cd: 1.8, speed: 88, splash: 95 }, skills: ['volley', 'rally', 'warcry'] },
+             look: { type: 'wizard', color: 'blue', scale: 1.3, hit: 2 },    base: { hp: 230, dmg: 28, def: 2, range: 330, cd: 1.8, speed: 88, splash: 95 }, skills: ['volley', 'rally', 'warcry'] },
   grumm:   { name: 'Mestre Grumm',           title: 'Panda Mestre',       rarity: 'epic',      cls: 'Infantaria', role: 'melee',
-             look: { type: 'panda', color: 'blue', scale: 1.35, hit: 2 },    base: { hp: 780, dmg: 46, def: 9, range: 64, cd: .7, speed: 100 },  skills: ['duel', 'warcry', 'charge'] },
+             look: { type: 'panda', color: 'blue', scale: 1.35, hit: 2 },    base: { hp: 420, dmg: 21, def: 5, range: 64, cd: .7, speed: 100 },  skills: ['duel', 'warcry', 'charge'] },
   morvena: { name: 'Morvena',                title: 'Xamã das Caveiras',  rarity: 'legendary', cls: 'Magia',      role: 'magic',
-             look: { type: 'shaman', color: 'blue', scale: 1.35, hit: 2 },   base: { hp: 540, dmg: 60, def: 6, range: 320, cd: 1.7, speed: 90, splash: 85 }, skills: ['volley', 'rally', 'warcry'],
+             look: { type: 'shaman', color: 'blue', scale: 1.35, hit: 2 },   base: { hp: 290, dmg: 32, def: 3, range: 320, cd: 1.7, speed: 90, splash: 85 }, skills: ['volley', 'rally', 'warcry'],
              aura: { name: 'Pacto Sombrio', txt: '+12% de ataque para toda a marcha', eff: { dmg: .12 } } },
   ignis:   { name: 'Rainha Ignis',           title: 'Rainha Guerreira',   rarity: 'legendary', cls: 'Infantaria', role: 'melee',
-             look: { type: 'warrior', color: 'yellow', scale: 1.4, hit: 2 }, base: { hp: 840, dmg: 60, def: 12, range: 64, cd: 1.0, speed: 98 }, skills: ['rally', 'charge', 'duel'],
+             look: { type: 'warrior', color: 'yellow', scale: 1.4, hit: 2 }, base: { hp: 460, dmg: 30, def: 7, range: 64, cd: 1.0, speed: 98 }, skills: ['rally', 'charge', 'duel'],
              aura: { name: 'Coroa de Brasas', txt: '+12% de vida para toda a marcha', eff: { hp: .12 } } },
   valdris: { name: 'Valdris',                title: 'Rei Minotauro',      rarity: 'mythic',    cls: 'Infantaria', role: 'melee',
-             look: { type: 'minotaur', color: 'blue', scale: 1, hit: 2 },    base: { hp: 1150, dmg: 74, def: 14, range: 90, cd: 1.5, speed: 92 }, skills: ['duel', 'charge', 'warcry'],
+             look: { type: 'minotaur', color: 'blue', scale: 1, hit: 2 },    base: { hp: 620, dmg: 38, def: 8, range: 90, cd: 1.5, speed: 92 }, skills: ['duel', 'charge', 'warcry'],
              aura: { name: 'Fúria do Labirinto', txt: '+10% de ataque e +10% de vida para toda a marcha', eff: { dmg: .1, hp: .1 } } },
 };
 /* traços: sorteados quando o herói nasce (quantidade pela raridade) */
@@ -804,6 +808,20 @@ export const MISSIONS = {
   hero:     { icon: 'helmet_wings',   name: 'À frente das tropas', txt: n => `Mande um herói liderar ${n} ataque${n > 1 ? 's' : ''}`, goal: [1, 2], reward: { gold: 250, seal: 1 } },
   guard:    { icon: 'lion_shield',    name: 'Sentinelas',          txt: n => `Mande ${n} tropas de guarda para suas torres`,        goal: [3, 5], reward: { meat: 200, wood: 200 }, castle: 2 },
   income:   { icon: 'chest_treasure', name: 'Senhor das terras',   txt: n => `Receba a renda de um território ${n} vez${n > 1 ? 'es' : ''}`, goal: [1, 2], reward: { gold: 300 }, castle: 2 },
+  expedition: { icon: 'compass_wings', name: 'Desbravadores',   txt: n => `Mande ${n} expedi${n > 1 ? 'ções' : 'ção'} de herói`, goal: [1, 2], reward: { gold: 200, meat: 150 }, heroes: true },
   dungeon:  { icon: 'portal',         name: 'Masmorra',            txt: n => `Faça ${n} expedição na Masmorra`,                    goal: [1, 1], reward: { gold: 300, gems: 1 }, castle: 2 },
 };
+/* ---------------- expedições de herói ----------------
+   Herói parado na vila sai em missão (tempo real: continua com o jogo fechado) e volta com recursos, materiais e XP.
+   O prêmio cresce com a duração, a raridade (EXP_RARITY) e o nível do herói (+4% por nível). rare = chance de cada item raro */
+export const EXPEDITIONS = {
+  short: { name: 'Patrulha',         icon: 'compass_gold',  hours: 1, xp: 120, res: { gold: 160, wood: 120, meat: 80 },  mats: 2,  crystal: 0, rare: { seal: .05 },
+           txt: 'Ronda curta pelas estradas do reino.' },
+  mid:   { name: 'Caçada nos Covis', icon: 'map_alert',     hours: 4, xp: 420, res: { gold: 520, wood: 380, meat: 260 }, mats: 7,  crystal: 1, rare: { seal: .15, star: .12 },
+           txt: 'Limpa covis de monstros e traz os materiais.' },
+  long:  { name: 'Grande Expedição', icon: 'compass_wings', hours: 8, xp: 900, res: { gold: 1000, wood: 700, meat: 500 }, mats: 15, crystal: 3, rare: { seal: .30, star: .35, abyss: .10 },
+           txt: 'Viagem longa a terras distantes: chance de itens raros.' },
+};
+export const EXP_RARITY = { common: 1, rare: 1.15, epic: 1.3, legendary: 1.5, mythic: 1.75 };
+export const EXP_MATS = ['bone', 'hide', 'shadow', 'shell', 'horn'];
 export const DAILY = { count: 5, chest: { gold: 600, meat: 300, gems: 2, seal: 1 }, chestIcon: 'crown_pillow' };
