@@ -401,6 +401,8 @@ export class Unit extends Entity {
       world.add(new MagicBolt(this, t, st.dmg, st.splash ?? 0));
     } else if (dist(this, t) <= st.range + (t.radius ?? 18) + 24) {
       world.damage(t, st.dmg + Math.round((Math.random() - .5) * 6), this);
+      if (st.cleave) for (const o of world.units)   // espadão do chefe: quem está perto do alvo leva 60%
+        if (o !== t && o.alive && world.isEnemy(this, o) && Math.hypot(o.x - t.x, o.y - t.y) <= st.cleave) world.damage(o, Math.round(st.dmg * .6), this);
     }
   }
 

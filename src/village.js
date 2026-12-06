@@ -14,10 +14,10 @@ import { pill } from './render.js';
 class VBuilding extends Building {
   constructor(rec, scene) {
     const def = BUILDINGS[rec.type];
-    const art = A.art[rec.type];   // arte própria: a base fica a 6% do fundo da imagem
+    const art = (def.files && A.art[rec.type + Math.max(1, rec.level)]) || A.art[rec.type];   // arte própria (ou a do nível): a base fica a 6% do fundo da imagem
     super({ x: rec.tx, y: rec.ty, fw: def.fw, fh: def.fh, baseY: art ? Math.round(art.height * .94) : def.baseY, team: PLAYER,
       img: art ?? (def.img ? A.buildings[def.color ?? PLAYER][def.img] : null) });
-    this.rec = rec; this.def = def; this.scene = scene;
+    this.rec = rec; this.def = def; this.scene = scene; this.artLv = Math.max(1, rec.level);
     this.dustT = 0; this.bump = 0;
     this.fx = []; this.smokeT = 0; this.sparkT = 0;   // Ferraria: fumaça e faíscas quando está trabalhando
     this.parts();
@@ -43,11 +43,18 @@ class VBuilding extends Building {
     }
   }
   get k() { const b = this.rec.build; return !b ? 1 : b.wait ? 0 : Math.min(1, (this.scene.state.now - b.start) / (b.end - b.start)); }
-  get top() { return this.y - (this.def.baseY || 150) + 10; }
+  get top() { return this.y - (this.baseY || this.def.baseY || 150) + 10; }
+  /** prédio com arte por nível (Castelo): troca a imagem quando o nível muda */
+  syncArt() {
+    const lv = Math.max(1, this.rec.level), art = this.def.files && A.art[this.rec.type + lv];
+    if (!art || this.artLv === lv) return;
+    this.artLv = lv; this.img = art; this.baseY = Math.round(art.height * .94);
+  }
   get bubblePos() { return { x: this.x, y: this.top - 26 }; }
 
   update(dt, scene) {
     this.bump = Math.max(0, this.bump - dt);
+    this.syncArt();
     const working = this.rec.level > 0;
     if (this.worker && working) {
       const w = this.worker;
@@ -157,7 +164,7 @@ class VBuilding extends Building {
       if (this.def.forge) this.drawForge(ctx, performance.now() / 1000);
     }
     // bandeirinhas de nível (2 e 3) presas no telhado
-    if (lv > 1 && this.rec.level > 0) this.drawLevelFlags(ctx, lv);
+    if (lv > 1 && this.rec.level > 0 && !this.def.files) this.drawLevelFlags(ctx, lv);
     ctx.globalAlpha = a0;
   }
   drawWorker(ctx) {

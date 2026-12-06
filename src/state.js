@@ -1,7 +1,7 @@
 // Estado persistente do jogador e todas as regras de economia:
 // obras com tempo, produção dos geradores, fila de treino, melhorias de unidade e salvamento.
 import { MISSIONS, DAILY, EXPEDITIONS, EXP_RARITY, EXP_MATS } from './config.js';
-import { BUILDINGS, UNITS, MILITARY, START, AREA, WORLD_VERSION, RECIPES, recipeCost, IRON_PRICE, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNIT_UPGRADE_COST, SKILLS, skillBonus, MYTHIC, MYTHIC_DROP, socketsOf, buildPerks, trainTimeOf, queueMaxOf, CRAFT_QUEUE, RAID, HERO, HERO_TALENTS, talentPerks, mergePerks, unitStats, afterDefense, HERO_STATS, GEAR, ASCEND, HERO_SKILLS, SANCTUARY, DUNGEON, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, STABLE_XP, MYTH_DISCOUNT, VILLAGE_MAP, VILLAGE_SHIFT } from './config.js';
+import { BUILDINGS, UNITS, MILITARY, START, AREA, WORLD_VERSION, RECIPES, recipeCost, IRON_PRICE, BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNIT_UPGRADE_COST, SKILLS, skillBonus, MYTHIC, MYTHIC_DROP, socketsOf, buildPerks, trainTimeOf, queueMaxOf, CRAFT_QUEUE, RAID, HERO, HERO_TALENTS, talentPerks, mergePerks, unitStats, afterDefense, HERO_STATS, GEAR, ASCEND, HERO_SKILLS, SANCTUARY, DUNGEON, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, STABLE_XP, MYTH_DISCOUNT, VILLAGE_MAP, VILLAGE_SHIFT, maxLvOf, buildersAt } from './config.js';
 
 const SAVE_KEY = 'reino.vila.v1';
 /** "herói nenhum": só para as telas não quebrarem antes do primeiro recrutamento */
@@ -27,6 +27,7 @@ export class GameState {
     this.unitLevel = Object.fromEntries(MILITARY.map(t => [t, 1]));
     this.research = null;           // { type, end, to }
     this.camps = {};                // slot → { level, deadUntil }
+    this.bossDead = {};             // chefe do mapa: slot → quando volta (tempo do jogo)
     this.away = {};                 // tropas fora da vila (marchas)
     this.stats = { victories: 0, defeats: 0 };
     this.gems = 0;                  // moeda da árvore de habilidades (vem dos saques)
@@ -274,13 +275,14 @@ export class GameState {
   recruit(n, free = false) {
     const why = this.recruitCheck(n, free); if (why) return { why };
     if (free) this.tavern.freeAt = this.now + TAVERN.freeEvery[Math.max(1, this.tavernLevel()) - 1]; else this.res.seal -= n;
-    const total = RARITY_ORDER.reduce((s, r) => s + RARITY[r].weight, 0), out = [];
+    const has = RARITY_ORDER.filter(r => Object.values(HEROES).some(D => D.rarity === r)), out = [];
+    const total = has.reduce((s, r) => s + RARITY[r].weight, 0), best = has[has.length - 1];
     for (let i = 0; i < n; i++) {
       this.tavern.pity++; this.tavern.pulls++;
       let rar;
-      if (this.tavern.pity >= this.tavernPity()) rar = Math.random() < .12 ? 'mythic' : 'legendary';
-      else { let x = Math.random() * total; rar = RARITY_ORDER.find(r => (x -= RARITY[r].weight) < 0) ?? 'common'; }
-      if (n >= 10 && i === n - 1 && out.every(o => o.rarity === 'common') && rar === 'common') rar = 'rare';   // pacote de 10: pelo menos um Raro
+      if (this.tavern.pity >= this.tavernPity()) rar = has.includes('mythic') && Math.random() < .12 ? 'mythic' : has.includes('legendary') ? 'legendary' : best;
+      else { let x = Math.random() * total; rar = has.find(r => (x -= RARITY[r].weight) < 0) ?? has[0]; }
+      if (n >= 10 && i === n - 1 && out.every(o => o.rarity === 'common') && rar === 'common') rar = has.find(r => r !== 'common') ?? rar;   // pacote de 10: pelo menos um Raro
       if (rar === 'legendary' || rar === 'mythic') this.tavern.pity = 0;
       out.push(this.grantHero(rar));
     }
@@ -438,9 +440,10 @@ export class GameState {
   }
   get notesUnread() { return this.notes.filter(n => n.t > this.notesSeen).length; }
   count(type) { return this.buildings.filter(b => b.type === type).length; }
-  limit(type) { return BUILDINGS[type].limit[this.castleLevel - 1] ?? 0; }
+  limit(type) { const L = BUILDINGS[type].limit; return L[Math.min(this.castleLevel, L.length) - 1] ?? 0; }   // castelo acima da tabela: vale o último
   busyBuilders() { return this.buildings.filter(b => b.build).length; }
-  freeBuilders() { return BUILDERS - this.busyBuilders(); }
+  get builders() { return buildersAt(this.castleLevel); }
+  freeBuilders() { return this.builders - this.busyBuilders(); }
   capacity() {
     return this.buildings.reduce((s, b) => s + (b.type === 'house' && b.level > 0 ? BUILDINGS.house.housing[b.level - 1] : 0), 0);
   }
@@ -487,7 +490,7 @@ export class GameState {
   upgradeCheck(b) {
     const def = BUILDINGS[b.type], to = b.level + 1;
     if (b.build) return 'Já está em obra';
-    if (to > 3) return 'Nível máximo';
+    if (to > maxLvOf(b.type)) return 'Nível máximo';
     if (b.type !== 'castle' && to > this.castleLevel + 1) return `Exige Castelo nível ${to - 1}`;
     if (this.freeBuilders() <= 0) return 'Todos os construtores estão ocupados';
     if (!this.canAfford(def.cost[to - 1])) return 'Recursos insuficientes';
@@ -724,7 +727,7 @@ export class GameState {
     try {
       const data = {
         v: 1, map: VILLAGE_MAP, savedAt: Date.now(), now: this.now, nextId: this.nextId, res: this.res, army: this.army, away: this.away,
-        unitLevel: this.unitLevel, research: this.research, camps: this.camps, stats: this.stats, gems: this.gems, skills: this.skills, towers: this.towers, areaCtl: this.areaCtl, world: WORLD_VERSION, slot: this.slot,
+        unitLevel: this.unitLevel, research: this.research, camps: this.camps, bossDead: this.bossDead, stats: this.stats, gems: this.gems, skills: this.skills, towers: this.towers, areaCtl: this.areaCtl, world: WORLD_VERSION, slot: this.slot,
         garrison: this.garrison, nextRaid: this.nextRaid, crystals: this.crystals, heroes: this.heroes, heroSel: this.heroSel, nextHeroId: this.nextHeroId, items: this.items, mythic: this.mythic, sockets: this.sockets, frags: this.frags, tavern: this.tavern, sanct: this.sanct, dungeon: this.dungeon,
         daily: this.daily, notes: this.notes, notesSeen: this.notesSeen,
         buildings: this.buildings.map(({ id, type, tx, ty, level, build, stored, queue, train, craftQ, craft }) => ({ id, type, tx, ty, level, build, stored, queue, train, craftQ, craft })),
@@ -738,7 +741,7 @@ export class GameState {
     if (!data || data.v !== 1) return false;
     Object.assign(this, {
       now: data.now, nextId: data.nextId, res: { ...this.res, ...data.res }, unitLevel: { ...this.unitLevel, ...data.unitLevel }, research: data.research,
-      camps: data.camps ?? {}, stats: data.stats ?? this.stats, gems: data.gems ?? 0, skills: data.skills ?? {}, towers: data.towers ?? {}, areaCtl: data.areaCtl ?? {},
+      camps: data.camps ?? {}, bossDead: data.bossDead ?? {}, stats: data.stats ?? this.stats, gems: data.gems ?? 0, skills: data.skills ?? {}, towers: data.towers ?? {}, areaCtl: data.areaCtl ?? {},
       garrison: data.garrison ?? {}, nextRaid: data.nextRaid ?? null, crystals: data.crystals ?? {}, sanct: data.sanct ?? null, dungeon: { ...this.dungeon, ...data.dungeon },
       slot: data.slot ?? 0, daily: data.daily ?? null, notes: data.notes ?? [], notesSeen: data.notesSeen ?? 0,
     });
@@ -765,6 +768,18 @@ export class GameState {
       Object.assign(h, { lv: old.lv ?? 1, xp: old.xp ?? 0, talents: old.talents ?? {}, woundUntil: old.woundUntil ?? 0, stars: old.stars ?? 0, gear: old.gear ?? {}, ...(old.iv ? { iv: old.iv } : {}) });
       this.items = old.items ?? [];
       if (this.sanct) { this.sanct.heroId = h.id; h.where = 'sanct'; }
+    }
+    {
+      const gone = this.heroes.filter(h => !HEROES[h.def]);
+      if (gone.length) {
+        if (gone.some(h => this.sanct?.heroId === h.id)) this.sanct = null;
+        this.heroes = this.heroes.filter(h => HEROES[h.def]);
+        this.res.seal = (this.res.seal ?? 0) + 2 * gone.length;
+        this.notify('🛡', `${gone.length} herói${gone.length > 1 ? 's saíram' : ' saiu'} do jogo e vir${gone.length > 1 ? 'aram' : 'ou'} ${2 * gone.length} Selos de Recrutamento`, 'gold');
+      }
+      for (const k of Object.keys(this.frags)) if (!HEROES[k]) delete this.frags[k];
+      if (!this.heroes.some(h => h.def === 'aldren')) this.addHero('aldren');
+      if (!this.heroById(this.heroSel)) this.heroSel = this.heroes[0]?.id ?? null;
     }
     for (const g of Object.values(this.garrison)) delete g.hero;   // heróis não ficam de guarda
     this.syncHeroes();

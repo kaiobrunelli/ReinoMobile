@@ -1,7 +1,7 @@
 // HUD em DOM com as peças de interface do Tiny Swords: recursos, painéis de prédio/acampamento,
 // loja de construção, melhorias de tropa (Nv 1–3), envio de marcha e minimapa do mundo.
 import { TOWER, EXPEDITIONS, EXP_MATS, QIC, MISSIONS, DAILY, gearIcon, UIC, badgeUrl, MYTHIC, AREA_CRYSTAL, MYTHIC_DROP, mythicUrl, campImgUrl, campName, packUrl, ICON, RES_ICON, RES_NAME, BUILDINGS, SHOP_ORDER, UNITS, MILITARY, UNIT_UPGRADE_COST, LEVEL_MULT,
-  BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag } from './config.js';
+  BUILD_TIME, TRAIN_TIME, RESEARCH_TIME, BUILDERS, COLORS, PLAYER, unitStats, SKILLS, SKILL_BRANCHES, SKILL_SHEETS, GEM_DROP, skillBonus, trainTimeOf, queueMaxOf, AREA, resIcon, RECIPES, recipeCost, IRON_PRICE, RAID, CAMP_RESPAWN, CRAFT_QUEUE, HERO, HERO_TREES, HERO_TALENTS, talentText, BUILD_PERKS, PERK_LABEL, CRYSTAL, TILE, HERO_SKILLS, GEAR, GEAR_SLOTS, gearText, ASCEND, MATERIALS, SANCTUARY, DUNGEON, HERO_STATS, HERO_TIERS, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, RTS_ENABLED, STABLE_XP, MYTH_DISCOUNT, HERO_TIPS, areaFlag, maxLvOf, BOSS } from './config.js';
 import { A } from './assets.js';
 import { mix } from './sound.js';
 
@@ -10,7 +10,7 @@ const $ = s => document.querySelector(s);
 const setText = (el, v) => { v = String(v); if (el && el.textContent !== v) el.textContent = v; };
 const setHidden = (el, h) => { h = !!h; if (el && el.hidden !== h) el.hidden = h; };
 const fmt = n => n >= 10000 ? (n / 1000).toFixed(1) + 'k' : String(Math.floor(n));
-const heroShort = def => HEROES[def].name.replace(/^(Sir|Irmã|Mestre|Rainha|Lady)\s+/, '').split(' ')[0];
+const heroShort = def => HEROES[def].name.replace(/^(Sir|Irmã|Mestre|Rainha|Lady)\s+/, '').split(/[\s,]+/)[0];
 const costHtml = (c, st) => Object.entries(c ?? {}).map(([k, v]) =>
   `<span class="cost${st && st.res[k] < v ? ' is-short' : ''}"><img src="${resIcon(k)}" alt="${RES_NAME[k]}">${v}</span>`).join('');
 /** recompensas em quadradinhos (popups): ícone no meio, quantidade no canto */
@@ -36,7 +36,7 @@ export function levelInfo(type, lv) {
   const d = BUILDINGS[type];
   if (d.produces) return [['Produção', `${Math.round(d.rate[lv - 1] * 60)}/min`], ['Armazena', d.cap[lv - 1]]];
   if (d.housing) return [['Moradia', d.housing[lv - 1]]];
-  if (type === 'castle') return [...perkRows(type, lv), ['Prédios até', `Nv ${Math.min(3, lv + 1)}`], ['Tropas até', `Nv ${lv}`], ['Casas', BUILDINGS.house.limit[lv - 1]], ['Geradores (cada)', BUILDINGS.lumber.limit[lv - 1]]];
+  if (type === 'castle') return [...perkRows(type, lv), ['Prédios até', `Nv ${Math.min(3, lv + 1)}`], ['Tropas até', `Nv ${Math.min(3, lv)}`], ['Casas', BUILDINGS.house.limit[lv - 1]], ['Geradores (cada)', BUILDINGS.lumber.limit[lv - 1]], ['Construtores', lv >= 4 ? 3 : 2]];
   if (d.market) return [['Preço do ferro', `${IRON_PRICE[lv - 1]} ouro`]];
   if (d.forge) return [...perkRows(type, lv), ['Madeira por madeira nobre', num(RECIPES.plank.in(lv).wood)], ['Ferro por aço', num(RECIPES.steel.in(lv).iron)],
     ['Ouro por gema arcana', RECIPES.arcane.in(lv).gold], ['Fila da oficina', CRAFT_QUEUE[lv - 1]]];
@@ -258,12 +258,12 @@ export class HUD {
     this.portraits = this.portraits.filter(p => p.c.isConnected);
     for (const p of this.portraits) {
       if (p.still && p.done) continue;
-      const s = A.units[p.team][p.type].idle, f = p.still ? 0 : Math.floor((t + p.t) * s.fps) % s.n;
+      const s = (A.units[p.team]?.[p.type] ?? A.units.blue[p.type]).idle, f = p.still ? 0 : Math.floor((t + p.t) * s.fps) % s.n;
       if (!p.still && p.f === f) continue;                 // mesmo quadro da animação: nada a redesenhar
       if (!p.c.offsetParent) continue;
       if (p.still) { if (s.img.complete === false) continue; p.done = true; }
       p.f = f;
-      const mon = UNITS[p.type]?.monster, size = p.type === 'lancer' || p.type === 'hero' ? 150 : p.type === 'wizard' ? 116 : mon ? (UNITS[p.type].boss ? 160 : 92) : 104, g = p.ctx;
+      const mon = UNITS[p.type]?.monster, size = p.type === 'darkknight' ? 240 : p.type === 'lancer' || p.type === 'hero' ? 150 : p.type === 'wizard' ? 116 : mon ? (UNITS[p.type].boss ? 160 : 92) : 104, g = p.ctx;
       g.imageSmoothingEnabled = false;
       g.clearRect(0, 0, p.c.width, p.c.height);
       g.drawImage(s.img, f * s.fw + s.ax - size / 2, s.ay - size * (mon ? .9 : .78), size, size, 0, 0, p.c.width, p.c.height);
@@ -508,7 +508,7 @@ export class HUD {
       ou de passar o mouse no prédio da vila (hover) */
   showBuildingTip(btn, rec = this.sel?.e?.rec, rect = btn?.getBoundingClientRect(), hover = false) {
     const r = rec; if (!r || !rect) return;
-    const st = this.g.state, d = BUILDINGS[r.type], lv = Math.max(1, r.level), max = r.level >= 3;
+    const st = this.g.state, d = BUILDINGS[r.type], lv = Math.max(1, r.level), max = r.level >= maxLvOf(r.type);
     const cost = max ? null : d.cost[r.level], costOk = !!cost && st.canAfford(cost);
     const key = (hover ? 'bh:' : 'b:') + r.id + ':' + r.level + ':' + !!r.build + ':' + costOk;
     if (this.tipId === key) { this.placeTip(rect); return; }
@@ -961,6 +961,7 @@ export class HUD {
         html += `
           <div class="stip__loot"><span class="k">Recompensas</span><div class="rtiles">${rewardTiles(loot, GEM_DROP[c.level])}</div></div>
           ${c.kind === 'tower' ? `<p class="stip__mine">🏰 <b>Torre de controle:</b> capture e ela vira sua. ${a.name} tem ${n} torres (${have} suas) — com ${need} a área é sua e rende <b>${pay}</b> a cada ${cyc} min.</p>`
+            : c.def.boss ? `<p class="stip__warn">👑 <b>Chefe do mapa</b> · vida <b>${W.campInfo(c).bossHp.toLocaleString('pt-BR')} / ${W.campInfo(c).bossMax.toLocaleString('pt-BR')}</b></p><p class="stip__mine">Muito forte: leve uns <b>⚔ ${BOSS.power.toLocaleString('pt-BR')}</b> de força ou mais (veja "Sua força" ao escolher as tropas). Derrotado, volta em ${Math.round(BOSS.respawn / 60)} min.</p>`
             : c.def.monster ? `<p class="stip__mine">💀 <b>Covil de monstros:</b> criaturas fortes, saque e materiais melhores. Depois de destruído reaparece em outro lugar de ${a.name}.</p>`
             : `<p class="stip__desc">Inimigo errante: depois de destruído reaparece em outro lugar de ${a.name} — bom para saquear de novo.</p>`}`;
       }
@@ -1161,7 +1162,7 @@ export class HUD {
   fillBuilding() {
     const { e } = this.sel, r = e.rec, d = BUILDINGS[r.type], st = this.g.state, lv = Math.max(1, r.level);
     // atributos do nível atual ──► próximo nível
-    const cur = levelInfo(r.type, lv), nx = r.level > 0 && r.level < 3 ? levelInfo(r.type, lv + 1) : null;
+    const cur = levelInfo(r.type, lv), nx = r.level > 0 && r.level < maxLvOf(r.type) ? levelInfo(r.type, lv + 1) : null;
     let stats = cur.map(([k, v], i) => `<div class="lvrow"><span class="k">${k}</span><b>${v}</b>${nx ? (nx[i][1] !== v ? `<i>──►</i><b class="up">${nx[i][1]}</b>` : '<i></i><b class="same">—</b>') : ''}</div>`).join('');
     if (stats) stats = `<div class="lvtab">${nx ? `<div class="lvrow lvrow--head"><span></span><small>Nv ${lv}</small><i></i><small>Nv ${lv + 1}</small></div>` : ''}${stats}</div>`;
     if (d.trains && st.castleLevel < lv) stats += `<p class="pnl__note">Tropas limitadas ao Nv ${st.castleLevel} pelo Castelo</p>`;
@@ -1258,7 +1259,7 @@ export class HUD {
       ${work ? `<div class="ptabs" role="tablist">
         <button class="ptab${tab === 'work' ? ' is-on' : ''}" data-ptab="work" role="tab"><span>${workTab[0]}</span>${workTab[1]}</button>
         ${gearTab ? `<button class="ptab${tab === 'gear' ? ' is-on' : ''}" data-ptab="gear" role="tab"><span>🛡</span>Equipamento</button>` : ''}
-        <button class="ptab${tab === 'up' ? ' is-on' : ''}" data-ptab="up" role="tab"><span>⬆</span>Melhorar<small>${r.level >= 3 ? 'nível máximo' : `Nv ${r.level} → ${r.level + 1}`}</small></button>
+        <button class="ptab${tab === 'up' ? ' is-on' : ''}" data-ptab="up" role="tab"><span>⬆</span>Melhorar<small>${r.level >= maxLvOf(r.type) ? 'nível máximo' : `Nv ${r.level} → ${r.level + 1}`}</small></button>
       </div>` : ''}
       <div class="ppage${tab === 'up' ? ' is-on' : ''}" data-ppage="up">${upgrade}</div>
       ${work ? `<div class="ppage${tab === 'work' ? ' is-on' : ''}" data-ppage="work">${tavern}${craft}${gear}${market}${train}</div>` : ''}
@@ -1307,11 +1308,11 @@ export class HUD {
     $('#panel').innerHTML = `
       <div class="pnl__head">
         <span class="pnl__img"><img src="${campImgUrl(c)}" alt=""></span>
-        <div class="pnl__title"><b>${campName(c)}</b><span class="lv">Nível ${c.level} · tropas Nv ${c.def.ulv}</span></div>
+        <div class="pnl__title"><b>${campName(c)}</b><span class="lv">${c.def.boss ? `👑 Chefe do mapa · recomendado ⚔ ${BOSS.power.toLocaleString("pt-BR")}+` : `Nível ${c.level} · tropas Nv ${c.def.ulv}`}</span></div>
         <button class="pnl__x" data-close-panel title="Fechar"><img src="${ICON(9)}" alt="Fechar"></button>
       </div>
       <div class="guards">${guards}</div>
-      <div class="pnl__stats"><span>Saque:</span>${costHtml(info.loot)}<span class="cost cost--gem"><i class="gem"></i>${GEM_DROP[c.level]} gema${GEM_DROP[c.level] > 1 ? 's' : ''}</span></div>
+      <div class="pnl__stats"><span>Saque:</span>${costHtml(info.loot)}<span class="cost cost--gem"><i class="gem"></i>${c.def.gems ?? GEM_DROP[c.level]} gema${(c.def.gems ?? GEM_DROP[c.level]) > 1 ? 's' : ''}</span></div>
       <div class="pnl__actions">
         <button class="btn-act btn-act--red" data-attack><span class="btn-act__ic"><img src="${UIC('swords')}" alt=""></span><span class="btn-act__txt"><b>Atacar</b><small>escolher tropas</small></span></button>
       </div>
@@ -1411,7 +1412,7 @@ export class HUD {
           : `<b>Em obra…</b><small>${Math.max(0, Math.ceil(r.build.end - st.now))}s restantes</small>`;
         up.dataset.html = '';
         P.querySelector('[data-up-why]').textContent = '';
-      } else if (r.level >= 3) {
+      } else if (r.level >= maxLvOf(r.type)) {
         up.hidden = true; P.querySelector('[data-up-why]').textContent = 'Nível máximo';
       } else {
         up.classList.toggle('is-off', !!why);
@@ -1490,7 +1491,7 @@ export class HUD {
       const info = this.g.world.campInfo(s.c), note = P.querySelector('[data-camp-note]'), btn = P.querySelector('[data-attack]');
       const off = info.dead || info.attacking || st.armyHome() === 0;
       btn.classList.toggle('is-off', off);
-      note.textContent = info.dead ? `Em ruínas — volta em ${info.respawn}s` : info.attacking ? 'Suas tropas estão a caminho' : st.armyHome() === 0 ? 'Sem tropas na vila: treine no Quartel' : `Vida do acampamento ${Math.round(info.hp * 100)}%`;
+      note.textContent = s.c.kind === 'boss' ? (info.dead ? `O chefe volta em ${Math.floor(info.respawn / 60)}:${String(info.respawn % 60).padStart(2, '0')}` : info.attacking ? 'Suas tropas estão a caminho' : `Vida do chefe ${info.bossHp.toLocaleString('pt-BR')} / ${info.bossMax.toLocaleString('pt-BR')} · força ⚔ ${info.bossPower.toLocaleString('pt-BR')}`) : info.dead ? `Em ruínas — volta em ${info.respawn}s` : info.attacking ? 'Suas tropas estão a caminho' : st.armyHome() === 0 ? 'Sem tropas na vila: treine no Quartel' : `Vida do acampamento ${Math.round(info.hp * 100)}%`;
     }
   }
 
@@ -1509,7 +1510,7 @@ export class HUD {
       let room = st.marchCap(this.marchCounts, H0);
       for (const t of MILITARY) if (t !== 'hero') { const n = Math.min(st.army[t], room); this.marchCounts[t] = n; room -= n; }
     }
-    $('#marchTitle').textContent = guard ? `Guarnição da torre (Nv ${c.level})` : `Atacar acampamento Nv ${c.level}`;
+    $('#marchTitle').textContent = guard ? `Guarnição da torre (Nv ${c.level})` : c.kind === 'boss' ? `Atacar o chefe: ${c.def.name}` : `Atacar acampamento Nv ${c.level}`;
     $('#march .sub').textContent = guard ? 'Estas tropas ficam vigiando a torre e defendem dos contra-ataques. Não ocupam vaga no exército.'
       : 'O herói comanda a marcha: a Liderança dele diz quantas tropas cabem. Sem herói, só um capitão comum.';
     $('#btnMarch').textContent = guard ? 'Enviar para a torre' : 'Marchar!';
@@ -1578,7 +1579,7 @@ export class HUD {
     const B = st.marchBonus(this.marchCounts, H);
     const mine = MILITARY.reduce((s, t) => { const u = t === 'hero' ? st.heroStats(H, B) : unitStats(t, st.unitLevel[t], B); return s + this.marchCounts[t] * (u.hp * (1 + u.def / 20) + (u.dmg ?? u.heal) * 6 / u.cd * UNITS[t].cd); }, 0);
     const F = c.rivalTower && c.building === c.rivalTower ? TOWER.fort : { hp: 0, def: 0, dmg: 0 };   // torre de jogador: guardas fortificados
-    const foe = Object.entries(this.g.world.campGuardCounts(c)).reduce((s, [t, n]) => { const u = unitStats(t, c.def.ulv); return s + n * (u.hp * (1 + F.hp) * (1 + (u.def + F.def) / 20) + (u.dmg ?? u.heal) * (1 + F.dmg) * 6); }, 0) + c.def.hp * .5;
+    const foe = c.kind === 'boss' ? this.g.world.campInfo(c).bossPower : Object.entries(this.g.world.campGuardCounts(c)).reduce((s, [t, n]) => { const u = unitStats(t, c.def.ulv); return s + n * (u.hp * (1 + F.hp) * (1 + (u.def + F.def) / 20) + (u.dmg ?? u.heal) * (1 + F.dmg) * 6); }, 0) + c.def.hp * .5;
     const k = mine / foe;
     $('#marchPower').innerHTML = `Sua força <b>${Math.round(mine)}</b> × Inimigo <b>${Math.round(foe)}</b> — `
       + (k >= 1.4 ? '<span class="ok">vitória provável</span>' : k >= .9 ? '<span class="mid">luta equilibrada</span>' : '<span class="bad">arriscado</span>');
@@ -1600,7 +1601,7 @@ export class HUD {
     this.rtsHint();
     for (const r of ['gold', 'wood', 'meat', 'plank', 'iron', 'steel', 'crystal', 'arcane']) setText($(`#res-${r}`), fmt(st.res[r]));
     setText($('#res-army'), `${st.armyUsed({ queued: false })}/${st.capacity()}`);
-    setText($('#res-builders'), `${st.freeBuilders()}/${BUILDERS}`);
+    setText($('#res-builders'), `${st.freeBuilders()}/${st.builders}`);
     setText($('#res-gems'), st.gems);
     const learnable = Object.keys(SKILLS).filter(id => !st.learnCheck(id)).length;
     setHidden($('#skillBadge'), !learnable); setText($('#skillBadge'), st.gems);

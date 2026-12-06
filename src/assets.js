@@ -89,6 +89,9 @@ export async function loadAll(onProgress) {
   // ---- arte própria de prédio (opcional: sem o arquivo, fica a imagem do pacote) ----
   for (const [type, d] of Object.entries(BUILDINGS)) if (d.file)
     jobs.push(loadImage(encodeURI(d.file)).then(img => { A.art[type] = img; }, () => {}));
+  // arte por nível (castelo1..4): A.art.castle1 …
+  for (const [type, d] of Object.entries(BUILDINGS)) (d.files ?? []).forEach((f, i) =>
+    jobs.push(loadImage(encodeURI(f)).then(img => { A.art[type + (i + 1)] = img; }, () => {})));
 
   // ---- brasões dos territórios ----
   for (const b of new Set([...Object.values(AREA_BADGE), 'abyss'])) add(loadImage(`assets/ui/badges/${b}.png`), img => { A.badges[b] = img; });

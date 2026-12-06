@@ -66,6 +66,56 @@ export const UNIT_SHEETS = {
       attack: ['Hero_Attack.png', 4, 9],
     },
   },
+  // Machadeiro e Espadachim: arte própria (assets/units/axeman e swordsman — tools/preparar-tropa.js), só azul
+  axeman: {
+    fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/axeman/',
+    anims: {
+      idle:   ['Axeman_Idle.png', 4, 5],
+      run:    ['Axeman_Run.png', 4, 9],
+      attack: ['Axeman_Attack.png', 4, 9],
+    },
+  },
+  swordsman: {
+    fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/swordsman/',
+    anims: {
+      idle:   ['Swordsman_Idle.png', 4, 5],
+      run:    ['Swordsman_Run.png', 4, 9],
+      attack: ['Swordsman_Attack.png', 4, 9],
+    },
+  },
+  // Herói dourado (Auric): arte própria em assets/units/goldhero
+  goldhero: {
+    fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/goldhero/',
+    anims: {
+      idle:   ['GoldHero_Idle.png', 4, 5],
+      run:    ['GoldHero_Run.png', 4, 9],
+      attack: ['GoldHero_Attack.png', 4, 10],
+    },
+  },
+  // Inimigos do mapa (acampamentos e torres neutras): arte própria em assets/units/map — tools/preparar-tropa.js
+  rogue: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/map/',
+    anims: { idle: ['Rogue_Idle.png', 4, 5], run: ['Rogue_Run.png', 4, 9], attack: ['Rogue_Attack.png', 4, 9] } },
+  assassin: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/map/',
+    anims: { idle: ['Assassin_Idle.png', 4, 5], run: ['Assassin_Run.png', 4, 9], attack: ['Assassin_Attack.png', 4, 9] } },
+  barbarian: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/map/',
+    anims: { idle: ['Barbarian_Idle.png', 4, 5], run: ['Barbarian_Run.png', 4, 9], attack: ['Barbarian_Attack.png', 4, 9] } },
+  dwarf: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/map/',
+    anims: { idle: ['Dwarf_Idle.png', 4, 5], run: ['Dwarf_Run.png', 4, 9], attack: ['Dwarf_Attack.png', 4, 9] } },
+  paladin: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/map/',
+    anims: { idle: ['Paladin_Idle.png', 4, 5], run: ['Paladin_Run.png', 4, 9], attack: ['Paladin_Attack.png', 4, 9] } },
+  spearman: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/map/',
+    anims: { idle: ['Spearman_Idle.png', 4, 5], run: ['Spearman_Run.png', 4, 9], attack: ['Spearman_Attack.png', 3, 9] } },
+  elf: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/map/',
+    anims: { idle: ['Elf_Idle.png', 4, 5], run: ['Elf_Run.png', 4, 9], attack: ['Elf_Attack.png', 4, 9] } },
+  necro: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/map/',
+    anims: { idle: ['Necro_Idle.png', 4, 5], run: ['Necro_Run.png', 4, 9], attack: ['Necro_Attack.png', 4, 9] } },
+  druid: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/map/',
+    anims: { idle: ['Druid_Idle.png', 4, 5], run: ['Druid_Run.png', 4, 9], attack: ['Druid_Attack.png', 3, 9] } },
+  priestess: { fw: 192, fh: 192, ax: 96, ay: 150, only: ['blue'], dir: 'assets/units/map/',
+    anims: { idle: ['Priestess_Idle.png', 4, 5], run: ['Priestess_Run.png', 4, 9], attack: ['Priestess_Attack.png', 3, 9] } },
+  // Chefe do mapa: quadro maior (320 px)
+  darkknight: { fw: 320, fh: 320, ax: 160, ay: 262, only: ['blue'], dir: 'assets/units/boss/', scale: 1.15,
+    anims: { idle: ['DarkKnight_Idle.png', 4, 4], run: ['DarkKnight_Run.png', 4, 7], attack: ['DarkKnight_Attack.png', 4, 6] } },
   // Cavaleiro de Aço: o guerreiro de armadura preta do pacote, 20% maior (folder = cor da pasta de origem)
   knight: {
     fw: 192, fh: 192, ax: 98, ay: 134, only: ['blue'], folder: 'Black', scale: 1.2,
@@ -149,6 +199,10 @@ export const UNITS = {
   pawn:    { label: 'Peão', hp: 60, speed: 96, sight: 200, def: 0 },
   warrior: { label: 'Guerreiro', hp: 160, speed: 86, sight: 400, dmg: 20, def: 4, range: 60,  cd: 0.9, hit: 2, role: 'melee',
              cost: { meat: 20, gold: 10 }, house: 1, building: 'barracks', desc: 'Linha de frente resistente.' },
+  axeman:  { label: 'Machadeiro', hp: 150, speed: 86, sight: 400, dmg: 26, def: 3, range: 62,  cd: 1.1, hit: 2, role: 'melee',
+             cost: { meat: 25, gold: 15 }, house: 1, building: 'barracks', desc: 'Machado pesado: golpes fortes, mas pouca defesa.' },
+  swordsman: { label: 'Espadachim', hp: 185, speed: 84, sight: 400, dmg: 22, def: 5, range: 74,  cd: 1.0, hit: 2, role: 'melee',
+             cost: { meat: 25, gold: 20 }, house: 1, building: 'barracks', desc: 'Espada longa: alcança um pouco mais longe e aguenta bem os golpes.' },
   lancer:  { label: 'Lanceiro',  hp: 230, speed: 80, sight: 400, dmg: 30, def: 6, range: 86,  cd: 1.2, hit: 1, role: 'melee',
              cost: { meat: 30, gold: 25 }, house: 2, building: 'barracks', desc: 'Golpe longo, ataca em 5 direções.' },
   archer:  { label: 'Arqueiro',  hp: 95,  speed: 88, sight: 440, dmg: 16, def: 1, range: 320, cd: 1.3, hit: 6, role: 'ranged',
@@ -195,7 +249,24 @@ Object.assign(UNITS, {
   ogre:     { label: 'Ogro',              hp: 950, speed: 70,  sight: 420, dmg: 60, def: 8,  range: 90,  cd: 1.8, hit: 2, role: 'melee', monster: true, boss: true,
               desc: 'Chefe: o maior de todos, quase não cai.' },
 });
-export const MILITARY = ['warrior', 'lancer', 'archer', 'monk', 'wizard', 'knight', 'hero'];
+/* inimigos do mapa: só aparecem nos acampamentos e torres neutras do Mundo (não treinam na vila) */
+Object.assign(UNITS, {
+  rogue:     { label: 'Ladrão das Sombras', hp: 120, speed: 108, sight: 420, dmg: 18, def: 2, range: 56,  cd: 0.8, hit: 3, role: 'melee', map: true, desc: 'Rápido, com adagas: chega primeiro.' },
+  assassin:  { label: 'Assassino',          hp: 130, speed: 116, sight: 420, dmg: 24, def: 2, range: 58,  cd: 0.85, hit: 1, role: 'melee', map: true, desc: 'Lâminas rápidas e muito dano.' },
+  barbarian: { label: 'Bárbaro',            hp: 200, speed: 90,  sight: 400, dmg: 28, def: 3, range: 66,  cd: 1.1, hit: 3, role: 'melee', map: true, desc: 'Espadão: golpes pesados.' },
+  dwarf:     { label: 'Anão Berserker',     hp: 230, speed: 76,  sight: 400, dmg: 24, def: 6, range: 58,  cd: 1.0, hit: 3, role: 'melee', map: true, desc: 'Dois machados e muita resistência.' },
+  paladin:   { label: 'Paladino',           hp: 290, speed: 74,  sight: 400, dmg: 22, def: 8, range: 62,  cd: 1.1, hit: 2, role: 'melee', map: true, desc: 'Escudo e martelo sagrado: segura a linha.' },
+  spearman:  { label: 'Lanceiro Real',      hp: 200, speed: 80,  sight: 400, dmg: 26, def: 5, range: 84,  cd: 1.2, hit: 1, role: 'melee', map: true, desc: 'Lança comprida: ataca de um pouco mais longe.' },
+  elf:       { label: 'Arqueiro Élfico',    hp: 95,  speed: 92,  sight: 440, dmg: 17, def: 1, range: 330, cd: 1.2, hit: 2, role: 'ranged', map: true, desc: 'Flechas certeiras de longe.' },
+  necro:     { label: 'Necromante',         hp: 85,  speed: 80,  sight: 440, dmg: 26, def: 1, range: 290, cd: 2.0, hit: 3, role: 'magic', splash: 60, map: true, desc: 'Magia sombria que atinge quem está perto do alvo.' },
+  druid:     { label: 'Druida',             hp: 110, speed: 82,  sight: 440, dmg: 22, def: 2, range: 280, cd: 1.9, hit: 2, role: 'magic', splash: 50, map: true,
+               bolt: 'hue-rotate(250deg) saturate(1.5)', desc: 'Magia da floresta em área.' },
+  priestess: { label: 'Sacerdotisa',        hp: 100, speed: 82,  sight: 420, heal: 24, def: 1, range: 250, cd: 2.0, hit: 1, role: 'healer', map: true, desc: 'Cura os aliados feridos.' },
+  // chefe: cleave = raio (px) em volta do alvo que leva 60% do golpe
+  darkknight: { label: 'Cavaleiro Sombrio', hp: 3600, speed: 70, sight: 520, dmg: 36, def: 2, range: 96, cd: 1.5, hit: 2, role: 'melee', boss: true, cleave: 60, map: true,
+               desc: 'Chefe do mapa: espadão que acerta vários de uma vez e armadura pesada.' },
+});
+export const MILITARY = ['warrior', 'axeman', 'swordsman', 'lancer', 'archer', 'monk', 'wizard', 'knight', 'hero'];
 export const LEVEL_MULT = [1, 1.35, 1.8];                     // vida, ataque e defesa por nível (1, 2, 3)
 export const UNIT_UPGRADE_COST = [null, { gold: 150, wood: 100, meat: 60 }, { gold: 400, wood: 300, meat: 160 }];
 
@@ -294,24 +365,26 @@ export const afterDefense = (n, def) => Math.max(Math.ceil(n * .3), n - (def ?? 
    img: imagem do pacote · fw/fh: pegada em tiles · baseY: linha da base dentro da imagem
    cost[n]: custo para chegar ao nível n+1 · limit[castelo-1]: quantos podem existir */
 export const BUILDINGS = {
-  castle:    { name: 'Castelo', img: 'Castle', fw: 5, fh: 2, baseY: 246, radius: 150,
-               desc: 'Coração da vila. Cada nível libera mais prédios e níveis de prédio e de tropa.',
+  // files: arte de cada nível (assets/buildings/castelo1..4.png — tools/preparar-castelo.js) · maxLv: o castelo vai até o Nv 4
+  castle:    { name: 'Castelo', img: 'Castle', fw: 5, fh: 2, baseY: 246, radius: 150, maxLv: 4,
+               files: ['assets/buildings/castelo1.png', 'assets/buildings/castelo2.png', 'assets/buildings/castelo3.png', 'assets/buildings/castelo4.png'],
+               desc: 'Coração da vila: cresce a cada nível. Cada nível libera mais prédios e níveis de prédio e de tropa; o Nv 4 traz um 3º construtor.',
                // custo de melhoria 15% menor (era 400/400/100 e 900/900/300)
-               cost: [null, { gold: 340, wood: 340, meat: 85 }, { gold: 765, wood: 765, meat: 255 }], limit: [1, 1, 1] },
+               cost: [null, { gold: 340, wood: 340, meat: 85 }, { gold: 765, wood: 765, meat: 255 }, { gold: 1600, wood: 1600, meat: 500, steel: 10 }], limit: [1, 1, 1, 1] },
   lumber:    { name: 'Serraria', img: 'House1', fw: 3, fh: 2, baseY: 170, produces: 'wood',
                rate: [0.8, 1.4, 2.2], cap: [100, 220, 400], desc: 'Um lenhador corta madeira sem parar.',
-               cost: [{ gold: 50 }, { gold: 150, wood: 80 }, { gold: 350, wood: 200 }], limit: [3, 4, 5] },
+               cost: [{ gold: 50 }, { gold: 150, wood: 80 }, { gold: 350, wood: 200 }], limit: [3, 4, 5, 6] },
   mine:      { name: 'Mina de Ouro', img: null, fw: 2, fh: 2, baseY: 0, produces: 'gold',
                rate: [0.6, 1.1, 1.8], cap: [100, 220, 400], desc: 'Um minerador extrai ouro da rocha.',
-               cost: [{ wood: 60 }, { wood: 160, gold: 60 }, { wood: 380, gold: 150 }], limit: [3, 4, 5] },
+               cost: [{ wood: 60 }, { wood: 160, gold: 60 }, { wood: 380, gold: 150 }], limit: [3, 4, 5, 6] },
   farm:      { name: 'Fazenda', img: 'House2', fw: 3, fh: 2, baseY: 170, produces: 'meat',
                rate: [0.7, 1.2, 2.0], cap: [100, 220, 400], desc: 'Ovelhas e um pastor garantem a comida das tropas.',
-               cost: [{ gold: 40, wood: 40 }, { gold: 120, wood: 120 }, { gold: 280, wood: 280 }], limit: [1, 2, 3] },
+               cost: [{ gold: 40, wood: 40 }, { gold: 120, wood: 120 }, { gold: 280, wood: 280 }], limit: [1, 2, 3, 4] },
   house:     { name: 'Casa', img: 'House3', fw: 2, fh: 1, baseY: 170, housing: [10, 20, 32],   // tropas por casa em cada nível (era 6/10/15)
                desc: 'Moradia das tropas: aumenta o tamanho do exército.',
-               cost: [{ gold: 60, wood: 80 }, { gold: 150, wood: 180 }, { gold: 350, wood: 400 }], limit: [2, 3, 4] },
-  barracks:  { name: 'Quartel', img: 'Barracks', fw: 3, fh: 2, baseY: 242, trains: ['warrior', 'lancer', 'knight'], trainTime: [3, 2.4, 1.8], queueMax: [6, 8, 10],
-               desc: 'Treina Guerreiros, Lanceiros e (com a Ferraria pronta) o Cavaleiro de Aço. Cada nível dá mais vida e defesa a guerreiros e lanceiros, treina mais rápido e libera tropas de nível maior.',
+               cost: [{ gold: 60, wood: 80 }, { gold: 150, wood: 180 }, { gold: 350, wood: 400 }], limit: [2, 3, 4, 5] },
+  barracks:  { name: 'Quartel', img: 'Barracks', fw: 3, fh: 2, baseY: 242, trains: ['warrior', 'axeman', 'swordsman', 'lancer', 'knight'], trainTime: [3, 2.4, 1.8], queueMax: [6, 8, 10],
+               desc: 'Treina Guerreiros, Machadeiros, Espadachins, Lanceiros e (com a Ferraria pronta) o Cavaleiro de Aço. Cada nível dá mais vida e defesa à infantaria, treina mais rápido e libera tropas de nível maior.',
                cost: [{ gold: 100, wood: 120 }, { gold: 250, wood: 250 }, { gold: 500, wood: 500 }], limit: [1, 1, 1] },
   archery:   { name: 'Arquearia', img: 'Archery', fw: 3, fh: 2, baseY: 238, trains: ['archer'], trainTime: [3, 2.4, 1.8], queueMax: [6, 8, 10],
                desc: 'Treina Arqueiros. Cada nível dá mais dano e alcance às flechas, treina mais rápido e libera arqueiros de nível maior.',
@@ -319,8 +392,8 @@ export const BUILDINGS = {
   monastery: { name: 'Mosteiro', img: 'Monastery', fw: 3, fh: 2, baseY: 306, trains: ['monk'], trainTime: [3, 2.4, 1.8], queueMax: [6, 8, 10],
                desc: 'Treina Monges curandeiros (Castelo Nv 2). Cada nível cura mais, dá mais vida aos monges, treina mais rápido e libera monges de nível maior.',
                cost: [{ gold: 200, wood: 200, meat: 60 }, { gold: 350, wood: 350, meat: 120 }, { gold: 600, wood: 600, meat: 200 }], limit: [0, 1, 1] },
-  // Casa do Mago: barata (só madeira) para testar. img: torre azul do pacote até chegar a arte da casa
-  wizardhouse: { name: 'Casa do Mago', img: 'Tower', fw: 2, fh: 1, baseY: 226, trains: ['wizard'], trainTime: [3, 2.4, 1.8], queueMax: [6, 8, 10],
+  // Torre Arcana (a Casa do Mago): barata (só madeira) para testar. Arte própria (assets/buildings/torre-arcana.png)
+  wizardhouse: { name: 'Torre Arcana', img: 'Tower', file: 'assets/buildings/torre-arcana.png', fw: 2, fh: 1, baseY: 226, trains: ['wizard'], trainTime: [3, 2.4, 1.8], queueMax: [6, 8, 10],
                desc: 'Treina Magos (cada um gasta 1 Gema arcana, lapidada na Ferraria com cristais do Mundo). Cada nível treina mais rápido, fortalece os magos e libera magos de nível maior.',
                cost: [{ wood: 30 }, { wood: 80 }, { wood: 160 }], limit: [1, 1, 1] },
   // Ferraria: refina madeira, forja aço e treina o Cavaleiro de Aço · color = cor da imagem do pacote
@@ -347,6 +420,10 @@ export const BUILDINGS = {
 // todas as fontes de recurso produzem 20% a mais
 export const PROD_BONUS = 1.2;
 for (const d of Object.values(BUILDINGS)) if (d.rate) d.rate = d.rate.map(r => r * PROD_BONUS);
+
+/** nível máximo do prédio (todos vão até 3; o Castelo até 4) · construtores (o Castelo Nv 4 dá mais um) */
+export const maxLvOf = type => BUILDINGS[type]?.maxLv ?? 3;
+export const buildersAt = castleLv => BUILDERS + (castleLv >= 4 ? 1 : 0);
 
 export const SHOP_ORDER = ['lumber', 'mine', 'farm', 'house', 'barracks', 'archery', 'monastery', 'wizardhouse', 'forge', 'stable', 'tavern', 'market', 'mythforge'];
 
@@ -379,15 +456,15 @@ export const VILLAGE_SHIFT = { x: 6, y: 4 };
 export const CAMPS = [
   null,
   { color: 'yellow', img: 'House1',   fw: 2, fh: 1, baseY: 170, radius: 60, hp: 320,  ulv: 1,
-    guards: { warrior: 2 },                                   loot: { gold: 90,  wood: 90,  meat: 70 } },
+    guards: { barbarian: 1, rogue: 1 },                       loot: { gold: 90,  wood: 90,  meat: 70 } },
   { color: 'purple', img: 'Tower',    fw: 2, fh: 1, baseY: 226, radius: 60, hp: 520,  ulv: 1,
-    guards: { warrior: 2, archer: 2 },                        loot: { gold: 180, wood: 160, meat: 130 } },
+    guards: { dwarf: 1, rogue: 1, elf: 2 },                   loot: { gold: 180, wood: 160, meat: 130 } },
   { color: 'red',    img: 'Archery',  fw: 3, fh: 2, baseY: 238, radius: 90, hp: 800,  ulv: 2,
-    guards: { warrior: 3, archer: 2, lancer: 1 },             loot: { gold: 320, wood: 300, meat: 220 } },
+    guards: { barbarian: 2, spearman: 1, elf: 2, necro: 1 },  loot: { gold: 320, wood: 300, meat: 220 } },
   { color: 'black',  img: 'Barracks', fw: 3, fh: 2, baseY: 242, radius: 90, hp: 1200, ulv: 2,
-    guards: { warrior: 3, archer: 3, lancer: 2, monk: 1 },    loot: { gold: 520, wood: 480, meat: 360 } },
+    guards: { dwarf: 2, assassin: 1, rogue: 1, spearman: 2, elf: 2, priestess: 1 }, loot: { gold: 520, wood: 480, meat: 360 } },
   { color: 'black',  img: 'Castle',   fw: 5, fh: 2, baseY: 246, radius: 150, hp: 2000, ulv: 3,
-    guards: { warrior: 4, archer: 3, lancer: 3, monk: 2 },    loot: { gold: 900, wood: 850, meat: 600 } },
+    guards: { paladin: 1, dwarf: 1, barbarian: 1, rogue: 1, spearman: 3, elf: 2, druid: 1, priestess: 2 }, loot: { gold: 900, wood: 850, meat: 600 } },
 ];
 /* covis de monstros: acampamentos especiais (CAMP_SLOTS com 'monster'). Cada nível terá monstros diferentes */
 export const MONSTER_CAMPS = [
@@ -403,13 +480,18 @@ export const MONSTER_CAMPS = [
   { monster: true, name: 'Antro dos Chefes',  color: 'black', tint: '#ff4a5a', img: 'den5', fw: 2, fh: 1, baseY: 224, radius: 110, hp: 2500, ulv: 3,
     guards: { minotaur: 1, ogre: 1, reaper: 2, panda: 2, shaman: 1 }, loot: { gold: 1100, wood: 1000, meat: 750, crystal: 3, horn: 3, seal: 3 } },
 ];
+/* chefe do mapa: fica no território aberto (borda, Nv 3) mais perto do seu castelo. Muito forte: precisa de uns
+   3000 de força (a conta "Sua força" da marcha). Derrotado, volta depois de "respawn" segundos de jogo. */
+export const BOSS = { areaLevel: 3, power: 3000, respawn: 1800, xp: 4 };
+export const BOSS_CAMP = { boss: true, name: 'Cavaleiro Sombrio', color: 'black', tint: '#ff4a5a', img: null, fw: 2, fh: 1, baseY: 60, radius: 60, hp: 1, ulv: 1,
+  guards: { darkknight: 1 }, loot: { gold: 3000, wood: 3000, meat: 2000 }, gems: 5 };
 export const campDef = (level, kind) => kind === 'monster' ? MONSTER_CAMPS[level] ?? MONSTER_CAMPS[1]
   : kind === 'tower' ? { tower: true, name: 'Torre de Controle', img: 'Tower', fw: 2, fh: 1, baseY: 226, radius: 60, ...TOWERS[level] ?? TOWERS[1] }
   : CAMPS[level];
 /** nome, cor e imagem do acampamento (covil de monstros usa arte própria) */
-export const campName = c => c.def.monster || c.def.tower ? c.def.name : 'Acampamento ' + COLORS[c.color].name;
+export const campName = c => c.def.monster || c.def.tower || c.def.boss ? c.def.name : 'Acampamento ' + COLORS[c.color].name;
 export const campTint = c => c.def.tint ?? COLORS[c.color].color;
-export const campImgUrl = c => c.def.monster ? `assets/units/monsters/${c.def.img}.png` : packUrl(`Buildings/${COLORS[c.color].folder} Buildings/${c.def.img}.png`);
+export const campImgUrl = c => c.def.boss ? 'assets/units/boss/DarkKnight_Icon.png' : c.def.monster ? `assets/units/monsters/${c.def.img}.png` : packUrl(`Buildings/${COLORS[c.color].folder} Buildings/${c.def.img}.png`);
 export const CAMP_RESPAWN = 45;          // segundos para o acampamento/covil reaparecer (em outro lugar da área)
 /* ---------------- territórios do mundo ----------------
    O mundo é dividido em ÁREAS. Cada área tem 2–4 TORRES de controle: com "need" delas (a maioria)
@@ -455,11 +537,11 @@ export const AREA = {
 // torre inimiga por nível do território: guardas e vida · depois de capturada vira sua (azul)
 export const TOWERS = [
   null,
-  { color: 'yellow', hp: 400,  ulv: 1, guards: { warrior: 2, archer: 1 },                         loot: { gold: 60 } },
-  { color: 'purple', hp: 650,  ulv: 1, guards: { warrior: 2, archer: 1, lancer: 1 },              loot: { gold: 120 } },
-  { color: 'red',    hp: 950,  ulv: 2, guards: { warrior: 2, archer: 2, lancer: 1, monk: 1 },     loot: { gold: 200 } },
-  { color: 'black',  hp: 1350, ulv: 2, guards: { warrior: 3, archer: 2, lancer: 1, monk: 1 },     loot: { gold: 320 } },
-  { color: 'black',  hp: 2000, ulv: 3, guards: { warrior: 3, archer: 3, lancer: 2, monk: 1 },     loot: { gold: 500 } },
+  { color: 'yellow', hp: 400,  ulv: 1, guards: { rogue: 1, barbarian: 1, elf: 1 },                 loot: { gold: 60 } },
+  { color: 'purple', hp: 650,  ulv: 1, guards: { dwarf: 1, rogue: 1, elf: 1, spearman: 1 },        loot: { gold: 120 } },
+  { color: 'red',    hp: 950,  ulv: 2, guards: { barbarian: 2, elf: 2, spearman: 1, priestess: 1 }, loot: { gold: 200 } },
+  { color: 'black',  hp: 1350, ulv: 2, guards: { paladin: 1, assassin: 2, elf: 2, necro: 1, priestess: 1 }, loot: { gold: 320 } },
+  { color: 'black',  hp: 2000, ulv: 3, guards: { paladin: 2, elf: 2, spearman: 2, druid: 1, priestess: 1 }, loot: { gold: 500 } },
 ];
 export const TOWER = {
   rearm: 120,                              // torre perdida: os inimigos reocupam depois disso (segundos)
@@ -484,7 +566,7 @@ export const CRYSTAL = { respawn: 150, amount: level => level >= 3 ? 2 : 1 };   
    hp/dmg/heal = % · def/range/splash = valor somado. Vale para as tropas que já existem também. */
 export const BUILD_PERKS = {
   stable:      { units: ['hero'],              hp: .10, dmg: .10 },   // e as próximas tropas a cavalo
-  barracks:    { units: ['warrior', 'lancer'], hp: .10, def: 1 },
+  barracks:    { units: ['warrior', 'axeman', 'swordsman', 'lancer'], hp: .10, def: 1 },
   archery:     { units: ['archer'],            dmg: .10, range: 30 },
   monastery:   { units: ['monk'],              heal: .20, hp: .10 },
   wizardhouse: { units: ['wizard'],            dmg: .10, splash: 15 },
@@ -522,7 +604,7 @@ export const HERO = {
   xpCamp: lv => 40 * lv,                         // por acampamento destruído (covil ×1,5)
 };
 export const HERO_TREES = [
-  { id: 'inf', name: 'Infantaria', icon: '⚔️', units: ['warrior', 'lancer', 'knight'] },
+  { id: 'inf', name: 'Infantaria', icon: '⚔️', units: ['warrior', 'axeman', 'swordsman', 'lancer', 'knight'] },
   { id: 'arc', name: 'Arqueria',   icon: '🏹', units: ['archer'] },
   { id: 'mag', name: 'Magia',      icon: '✨', units: ['wizard', 'monk'] },
   { id: 'cav', name: 'Cavalaria',  icon: '🐎', units: ['hero'] },
@@ -706,33 +788,11 @@ export const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary', 'mythic'];
 /* catálogo de heróis. look = arte usada (tropa ou monstro já existente, numa cor e tamanho) · hit = quadro do golpe
    base = atributos de partida · skills = habilidades na ordem em que liberam (Nv 1, Nv 5, 1ª ★) · aura = assinatura (Lendário+) */
 export const HEROES = {
-  brunna:  { name: 'Brunna Escudo-de-Ferro', title: 'Guerreira',          rarity: 'common',    cls: 'Infantaria', role: 'melee',
-             look: { type: 'warrior', color: 'red', scale: 1.3, hit: 2 },    base: { hp: 380, dmg: 18, def: 6, range: 62, cd: 1.0, speed: 90 },  skills: ['rally', 'duel'] },
-  pip:     { name: 'Pip Flecha-Ligeira',     title: 'Arqueiro Novato',    rarity: 'common',    cls: 'Arqueria',   role: 'ranged',
-             look: { type: 'archer', color: 'yellow', scale: 1.25, hit: 6 }, base: { hp: 200, dmg: 17, def: 2, range: 340, cd: 1.3, speed: 96 }, skills: ['volley', 'rally'] },
   aldren:  { name: 'Sir Aldren',             title: 'Cavaleiro Montado',  rarity: 'rare',      cls: 'Cavalaria',  role: 'melee',
              look: { type: 'hero', color: 'blue', scale: 1, hit: 2 },        base: { hp: 380, dmg: 25, def: 5, range: 90, cd: 1.1, speed: 112 }, skills: ['rally', 'charge', 'duel'] },
-  kael:    { name: 'Kael Lâmina-Rubra',      title: 'Duelista',           rarity: 'rare',      cls: 'Infantaria', role: 'melee',
-             look: { type: 'warrior', color: 'black', scale: 1.3, hit: 2 },  base: { hp: 330, dmg: 28, def: 4, range: 62, cd: .9, speed: 100 },  skills: ['duel', 'charge', 'warcry'] },
-  celeste: { name: 'Irmã Celeste',           title: 'Monja da Aurora',    rarity: 'rare',      cls: 'Magia',      role: 'healer',
-             look: { type: 'monk', color: 'purple', scale: 1.3, hit: 6 },    base: { hp: 260, heal: 19, dmg: 0, def: 2, range: 260, cd: 1.6, speed: 90 }, skills: ['rally', 'warcry', 'volley'] },
-  sombra:  { name: 'Sombra',                 title: 'Ceifador',           rarity: 'rare',      cls: 'Infantaria', role: 'melee',
-             look: { type: 'reaper', color: 'blue', scale: 1.35, hit: 2 },   base: { hp: 280, dmg: 30, def: 3, range: 64, cd: 1.0, speed: 126 }, skills: ['charge', 'duel', 'warcry'] },
-  lyra:    { name: 'Lyra Olho-de-Falcão',    title: 'Arqueira de Elite',  rarity: 'epic',      cls: 'Arqueria',   role: 'ranged',
-             look: { type: 'archer', color: 'purple', scale: 1.3, hit: 6 },  base: { hp: 240, dmg: 24, def: 3, range: 380, cd: 1.15, speed: 100 }, skills: ['volley', 'rally', 'warcry'] },
-  thorne:  { name: 'Thorne',                 title: 'Arquimago',          rarity: 'epic',      cls: 'Magia',      role: 'magic',
-             look: { type: 'wizard', color: 'blue', scale: 1.3, hit: 2 },    base: { hp: 230, dmg: 28, def: 2, range: 330, cd: 1.8, speed: 88, splash: 95 }, skills: ['volley', 'rally', 'warcry'] },
-  grumm:   { name: 'Mestre Grumm',           title: 'Panda Mestre',       rarity: 'epic',      cls: 'Infantaria', role: 'melee',
-             look: { type: 'panda', color: 'blue', scale: 1.35, hit: 2 },    base: { hp: 420, dmg: 21, def: 5, range: 64, cd: .7, speed: 100 },  skills: ['duel', 'warcry', 'charge'] },
-  morvena: { name: 'Morvena',                title: 'Xamã das Caveiras',  rarity: 'legendary', cls: 'Magia',      role: 'magic',
-             look: { type: 'shaman', color: 'blue', scale: 1.35, hit: 2 },   base: { hp: 290, dmg: 32, def: 3, range: 320, cd: 1.7, speed: 90, splash: 85 }, skills: ['volley', 'rally', 'warcry'],
-             aura: { name: 'Pacto Sombrio', txt: '+12% de ataque para toda a marcha', eff: { dmg: .12 } } },
-  ignis:   { name: 'Rainha Ignis',           title: 'Rainha Guerreira',   rarity: 'legendary', cls: 'Infantaria', role: 'melee',
-             look: { type: 'warrior', color: 'yellow', scale: 1.4, hit: 2 }, base: { hp: 460, dmg: 30, def: 7, range: 64, cd: 1.0, speed: 98 }, skills: ['rally', 'charge', 'duel'],
-             aura: { name: 'Coroa de Brasas', txt: '+12% de vida para toda a marcha', eff: { hp: .12 } } },
-  valdris: { name: 'Valdris',                title: 'Rei Minotauro',      rarity: 'mythic',    cls: 'Infantaria', role: 'melee',
-             look: { type: 'minotaur', color: 'blue', scale: 1, hit: 2 },    base: { hp: 620, dmg: 38, def: 8, range: 90, cd: 1.5, speed: 92 }, skills: ['duel', 'charge', 'warcry'],
-             aura: { name: 'Fúria do Labirinto', txt: '+10% de ataque e +10% de vida para toda a marcha', eff: { dmg: .1, hp: .1 } } },
+  auric:   { name: 'Auric, o Dourado',       title: 'Paladino Dourado',   rarity: 'legendary', cls: 'Infantaria', role: 'melee',
+             look: { type: 'goldhero', color: 'blue', scale: 1.25, hit: 2 }, base: { hp: 460, dmg: 30, def: 7, range: 66, cd: 1.0, speed: 100 }, skills: ['rally', 'duel', 'charge'],
+             aura: { name: 'Glória Dourada', txt: '+10% de ataque e +10% de vida para toda a marcha', eff: { dmg: .1, hp: .1 } } },
 };
 /* traços: sorteados quando o herói nasce (quantidade pela raridade) */
 export const HERO_TRAITS = {
@@ -758,18 +818,8 @@ export const TAVERN = {
 export const RTS_ENABLED = false;
 /* o jeito de jogar de cada herói (popup ao passar o mouse) */
 export const HERO_TIPS = {
-  brunna:  'Tanque barato: muita vida e defesa, segura a linha de frente e desafia o inimigo mais forte.',
-  pip:     'Atirador iniciante: bate de longe e faz chover golpes nos grupos de inimigos.',
   aldren:  'Cavaleiro equilibrado: rápido, cura a tropa com o estandarte e caça quem ataca de longe com a carga.',
-  kael:    'Duelista: muito dano por golpe, feito para derrubar o campeão inimigo.',
-  celeste: 'Suporte: não ataca; cura os aliados e inflama o exército com o Grito de Guerra.',
-  sombra:  'Assassino: o mais rápido de todos; atravessa a linha e mata arqueiros e magos.',
-  lyra:    'Arqueira de elite: o maior alcance do jogo e dano nos grupos.',
-  thorne:  'Arquimago: magia em área que acerta vários inimigos de uma vez.',
-  grumm:   'Brigão: golpes muito rápidos e muita vida, ótimo no meio da confusão.',
-  morvena: 'Lendária de magia: área enorme e uma aura que dá +12% de ataque a toda a marcha.',
-  ignis:   'Lendária de linha de frente: aura que dá +12% de vida a toda a marcha.',
-  valdris: 'Mítico: o herói mais forte; aura de ataque e de vida para toda a marcha.',
+  auric:   'Lendário de linha de frente: armadura dourada, muita vida e defesa, e uma aura que dá +10% de ataque e de vida a toda a marcha.',
 };
 export const ARROW_TOWER = { range: 420, dmg: 12, cd: 1.3 };
 

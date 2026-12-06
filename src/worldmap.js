@@ -1,6 +1,6 @@
 // Cena do MUNDO: mapa externo com o castelo do jogador e acampamentos inimigos.
 // As tropas marcham pelo mapa (A*) e o combate é automático. Saque entregue ao voltar.
-import { TILE, areaFlag, badgeOf, AREA_CRYSTAL, campDef, campName, campTint, CAMP_RESPAWN, AREA, TOWER, CRYSTAL, HERO, HERO_SKILLS, HEROES, DUNGEON, ARROW_TOWER, COLORS, UNITS, UNIT_SHEETS, MILITARY, PLAYER, RES_COLOR, GEM_DROP, afterDefense, RAID } from './config.js';
+import { TILE, areaFlag, badgeOf, AREA_CRYSTAL, campDef, campName, campTint, CAMP_RESPAWN, AREA, TOWER, CRYSTAL, HERO, HERO_SKILLS, HEROES, DUNGEON, ARROW_TOWER, COLORS, UNITS, UNIT_SHEETS, MILITARY, PLAYER, RES_COLOR, GEM_DROP, afterDefense, RAID, BOSS, BOSS_CAMP } from './config.js';
 import { A } from './assets.js';
 import { genWorld, HOME, HOMES, WORLD_SITES, setHomeSlot, hash } from './tilemap.js';
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -85,7 +85,8 @@ export class WorldScene {
 
     const m = this.map, L = m.layout;
     // castelo do jogador + casinhas
-    this.home = this.add(new Building({ x: HOME.x, y: HOME.y, fw: 5, fh: 2, baseY: 246, team: PLAYER, img: A.buildings[PLAYER].Castle }));
+    const homeArt = A.art['castle' + (this.state?.castleLevel ?? 1)];
+    this.home = this.add(new Building({ x: HOME.x, y: HOME.y, fw: 5, fh: 2, baseY: homeArt ? Math.round(homeArt.height * .94) : 246, team: PLAYER, img: homeArt ?? A.buildings[PLAYER].Castle }));
     for (const [img, x, y] of [['House1', HOME.x - 1, HOME.y - 1], ['House2', HOME.x + 5, HOME.y - 1], ['House3', HOME.x + 5, HOME.y + 2]]) {
       this.add(new Building({ x, y, fw: 2, fh: 1, baseY: 170, team: PLAYER, img: A.buildings[PLAYER][img] }));
       m.rect(x, y, x + 1, y, (xx, yy, i) => { m.block[i] = 1; });
@@ -123,6 +124,12 @@ export class WorldScene {
       const def = campDef(a.level, kind);
       this.camps.push({ slot: (kind === 'camp' ? 'C' : 'D') + a.id, kind, x: 0, y: 0, spot: -1, level: a.level, def, color: def.color, building: null, guards: [], deadUntil: 0, cool: 0, region: a.id });
     }
+    // chefe do mapa: no território aberto (borda, Nv 3) mais perto do seu castelo
+    {
+      const d = a => Math.hypot(a.cx * TILE - this.home.x, a.cy * TILE - this.home.y);
+      const a = this.areas.filter(a => a.edge && !a.home && !a.rival && a.level === BOSS.areaLevel).sort((p, q) => d(p) - d(q))[0];
+      if (a) this.camps.push({ slot: 'B' + a.id, kind: 'boss', x: 0, y: 0, spot: -1, level: a.level, def: BOSS_CAMP, color: BOSS_CAMP.color, building: null, guards: [], deadUntil: 0, cool: 0, region: a.id });
+    }
     // mundo compartilhado: o banco manda em quem é dono de cada torre e em quais acampamentos estão caídos
     const sh = state.shared;
     this.seed = sh?.seed ?? 0;
@@ -143,7 +150,7 @@ export class WorldScene {
     }
     for (const c of this.camps) {
       c.gen = sh?.camps[c.slot]?.gen ?? 0;
-      const saved = state.camps[c.slot];
+      const saved = c.kind === 'boss' ? { deadUntil: state.bossDead[c.slot] ?? 0 } : state.camps[c.slot];
       if (c.kind === 'tower' && this.towerSeat[c.slot] != null) this.makeRivalTower(c);
       else if (c.kind === 'tower' && state.towers[c.slot]) this.syncTower(c);
       else if (saved?.deadUntil > state.now) c.deadUntil = saved.deadUntil;
@@ -244,13 +251,14 @@ export class WorldScene {
       if (!this.pickSpot(c)) { c.deadUntil = this.state.now + 10; return; }
       m.rect(c.x, c.y, c.x + d.fw - 1, c.y + d.fh - 1, (xx, yy, i) => { m.block[i] = 1; });
     }
-    const img = d.monster ? A.monsters[d.img] : A.buildings[c.color][d.img];
+    const img = d.boss ? null : d.monster ? A.monsters[d.img] : A.buildings[c.color][d.img];
     c.building = this.add(new Castle({ x: c.x, y: c.y, fw: d.fw, fh: d.fh, baseY: d.baseY, team: c.color, img }, d.hp, d.radius));
     c.building.camp = c;
     c.guards = []; c.awake = false;   // os defensores só aparecem quando uma marcha chega perto (mundo mais leve)
     c.roster = Object.entries(d.guards).flatMap(([t, n]) => Array(n).fill(t));
     c.deadUntil = 0;
     delete this.state.camps[c.slot];
+    if (c.kind === 'boss') { delete this.state.bossDead[c.slot]; this.wakeCamp(c); }   // o chefe fica sempre à vista
     if (this.ready) this.effect('dust2', c.building.x, c.building.y - 20, { scale: 2 });
   }
   /** uma marcha chegou perto: os defensores aparecem */
@@ -261,12 +269,13 @@ export class WorldScene {
     const d = c.def, f = c.building.front;
     c.guards = [];
     (c.roster ?? []).forEach((type, i) => {
-      const a = Math.PI * (.15 + .7 * ((i * .618) % 1)), r = 70 + (i % 3) * 34 + (type === 'archer' || type === 'monk' || type === 'shaman' ? -30 : 20);
+      const a = Math.PI * (.15 + .7 * ((i * .618) % 1)), r = 70 + (i % 3) * 34 + (UNITS[type].role !== 'melee' ? -30 : 20);
       const post = { x: f.x + Math.cos(a) * r * (i % 2 ? 1 : -1) * 1.3, y: f.y + Math.sin(a) * r * .55 + 10 };
       if (!this.walkableAt(post.x, post.y)) { post.x = f.x + (Math.random() - .5) * 60; post.y = f.y + 10; }
       const u = this.add(new Unit(c.color, type, post.x, post.y, d.ulv));
       u.side = 'enemy'; u.camp = c; u.post = post; u.guardPose = type !== 'archer' && !UNITS[type].monster && Math.random() < .5;
       u.flip = post.x > f.x ? false : true;
+      if (c.kind === 'boss') { u.post = { x: f.x, y: f.y + 30 }; u.x = u.post.x; u.y = u.post.y; u.hideBar = true; u.guardPose = false; u.flip = true; }
       c.guards.push(u);
       if (this.ready) this.effect('dust1', u.x, u.y - 10, { scale: 1.1 });
     });
@@ -293,7 +302,7 @@ export class WorldScene {
   /** recompensas de vitória: saque (entregue na volta), gemas na hora e XP do herói */
   winRewards(c, march, b) {
     if (march?.hero) {   // XP do herói (covil de monstros vale mais)
-      const xp = Math.round(HERO.xpCamp(c.level) * (c.def.monster ? 1.5 : 1));
+      const xp = Math.round(HERO.xpCamp(c.level) * (c.def.boss ? BOSS.xp : c.def.monster ? 1.5 : 1));
       this.state.addHeroXp(xp, this.state.heroById(march.hero.heroId));
       this.float(`+${xp} XP do herói`, b.x, b.y - 300, '#ffe27a', 26);
     }
@@ -302,7 +311,7 @@ export class WorldScene {
     const mh = march.hero && this.state.heroById(march.hero.heroId);
     const luck = (mh && this.state.hasTrait(mh, 'lucky') ? .15 : 0) + (mh ? this.state.gearEff(mh).loot ?? 0 : 0);   // traço Sortudo + Cristal Feérico
     march.loot = Object.fromEntries(Object.entries(c.def.loot).map(([k, v]) => [k, Math.round(v * (1 + B.loot + luck))]));
-    const gems = (GEM_DROP[c.level] ?? 1) + (Math.random() < B.gemChance ? 1 : 0);   // Lua das Gemas: chance de +1
+    const gems = (c.def.gems ?? GEM_DROP[c.level] ?? 1) + (Math.random() < B.gemChance ? 1 : 0);   // Lua das Gemas: chance de +1
     this.state.gems += gems;
     this.float(`+${gems} gema${gems > 1 ? 's' : ''}`, b.x, b.y - 250, '#d9a8ff', 30);
     this.hooks.gems?.(gems);
@@ -317,17 +326,18 @@ export class WorldScene {
     for (const g of c.guards) if (g.alive) { g.alive = false; this.effect('dust2', g.x, g.y - 20, { scale: 1.5 }); }
     m.rect(c.x, c.y, c.x + c.def.fw - 1, c.y + c.def.fh - 1, (xx, yy, i) => { m.block[i] = 0; });
     c.building = null; c.guards = [];
-    const secs = CAMP_RESPAWN * (.8 + Math.random() * .6);
+    const boss = c.kind === 'boss', secs = boss ? BOSS.respawn : CAMP_RESPAWN * (.8 + Math.random() * .6);
     c.deadUntil = this.state.now + secs;   // volta em outro lugar da área
     c.gen = (c.gen ?? 0) + 1;
-    this.state.camps[c.slot] = { deadUntil: c.deadUntil };
-    this.net?.killCamp(c.slot, Math.round(secs), c.gen);
+    if (boss) this.state.bossDead[c.slot] = c.deadUntil;   // o chefe é de cada jogador (não vai para o servidor)
+    else { this.state.camps[c.slot] = { deadUntil: c.deadUntil }; this.net?.killCamp(c.slot, Math.round(secs), c.gen); }
     this.state.stats.victories++;
     if (march) { this.state.mission('win'); if (c.def.monster) this.state.mission('monster'); }
     this.hooks.battleEnd?.();
     this.winRewards(c, march, b);
     if (march) this.float('VITÓRIA!', b.x, b.y - 200, '#ffe27a', 34);
-    const g = GEM_DROP[c.level] ?? 1;
+    const g = c.def.gems ?? GEM_DROP[c.level] ?? 1;
+    if (boss) { this.hooks.notice(`👑 ${c.def.name} derrotado! +${g} gemas · as tropas voltam com o tesouro. Ele volta em ${Math.round(secs / 60)} min`, 'gold', 6000); return; }
     this.hooks.notice(`${campName(c)} destruído! +${g} gema${g > 1 ? 's' : ''} · tropas voltando com o saque. Ele reaparece em outro lugar de ${this.areas[c.region].name}`, 'gold', 3200);
   }
   /** torre inimiga derrotada: vira sua (azul) e conta para o controle da área */
@@ -703,7 +713,7 @@ export class WorldScene {
     return {
       level: c.level, colorName: COLORS[c.color].name, name: campName(c), guards: c.building ? alive : {}, loot: c.def.loot,
       dead: !c.building, respawn: Math.max(0, Math.ceil(c.deadUntil - this.state.now)),
-      hp: c.building ? c.building.hp / c.building.maxHp : 0, ulv: c.def.ulv,
+      hp: c.building ? c.building.hp / c.building.maxHp : 0, ulv: c.def.ulv, ...this.bossInfo(c),
       attacking: this.marches.some(m => m.camp === c && m.phase === 'go'),
       power: c.rivalTower && c.building === c.rivalTower ? Object.entries(this.campGuardCounts(c)).reduce((s, [t, n]) => s + n * UNITS[t].hp, 0) + c.building.maxHp / 2
         : Object.entries(c.def.guards).reduce((s, [t, n]) => s + n * UNITS[t].hp * (c.def.ulv > 1 ? 1.4 : 1), 0),
@@ -711,6 +721,22 @@ export class WorldScene {
     };
   }
 
+  /** chefe: vida atual/máxima e força (cai junto com a vida) */
+  bossInfo(c) {
+    if (c.kind !== 'boss') return {};
+    const u = c.guards.find(g => g.alive), max = u?.maxHp ?? UNITS.darkknight.hp, hp = c.building ? u?.hp ?? max : 0;
+    return { bossHp: Math.ceil(hp), bossMax: max, hp: hp / max, bossPower: Math.round(BOSS.power * hp / max) };
+  }
+  /** barra grande de vida do chefe, com os números */
+  bossBar(ctx, x, y, hp, max) {
+    const w = 200, h = 15, k = Math.max(0, hp / max), txt = `${Math.ceil(hp).toLocaleString('pt-BR')} / ${max.toLocaleString('pt-BR')}`;
+    ctx.fillStyle = 'rgba(20,8,10,.9)'; ctx.fillRect(x - w / 2 - 3, y - 3, w + 6, h + 6);
+    ctx.fillStyle = '#4a1218'; ctx.fillRect(x - w / 2, y, w, h);
+    ctx.fillStyle = k > .5 ? '#e2333f' : k > .25 ? '#f0803a' : '#ffd24a'; ctx.fillRect(x - w / 2, y, w * k, h);
+    ctx.font = '700 13px "Fredoka", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3; ctx.strokeStyle = '#1a0a0c'; ctx.strokeText(txt, x, y + h / 2 + 1);
+    ctx.fillStyle = '#fff'; ctx.fillText(txt, x, y + h / 2 + 1);
+  }
   /* ---------- marchas ---------- */
   startMarch(camp, counts, heroId = this.state.hero.id) {
     const H = counts.hero ? this.state.heroById(heroId) : null;
@@ -787,7 +813,7 @@ export class WorldScene {
     if (u.raid) { const h = u.raid.c.tower; return h && h.alive && dist(u, h.front) < 420 ? h : null; }
     if (u.side !== 'player' || u.march?.phase !== 'go' || u.hold || u.order) return null;
     const b = u.march.camp.building;
-    return b && b.alive && dist(u, b.front) < 420 ? b : null;
+    return b && b.alive && u.march.camp.kind !== 'boss' && dist(u, b.front) < 420 ? b : null;
   }
   rallyPoint(u) {
     if (u.march?.phase === 'return') { u.hold = null; u.order = null; }
@@ -1011,6 +1037,11 @@ export class WorldScene {
     if (!u.alive) return;
     u.alive = false;
     this.effect('dust2', u.x, u.y - 20, { scale: 1.8 });
+    if (u.camp?.kind === 'boss' && u.side === 'enemy') {   // chefe derrubado: vitória
+      const c = u.camp;
+      if (c.building) this.destroyCamp(c, this.marches.find(m => m.camp === c && m.phase === 'go') ?? null);
+      return;
+    }
     if (u.type === 'hero' && u.side === 'player') {   // herói não morre: volta ferido para a vila e se recupera
       const h = this.state.heroById(u.heroId);
       if (h) this.state.woundHero(h);
@@ -1072,9 +1103,9 @@ export class WorldScene {
       // defensores só existem com uma marcha sua chegando (a 1100 px) · somem 4 s depois que ninguém mais está vindo
       const coming = this.marches.some(m => m.camp === c && m.phase === 'go' && m.units.some(u => u.alive && dist(u, c.building) < 1100));
       if (coming) { c.sleepT = 0; this.wakeCamp(c); }
-      else if (c.awake && (c.sleepT = (c.sleepT ?? 0) + dt) > 4) this.sleepCamp(c);
+      else if (c.awake && c.kind !== 'boss' && (c.sleepT = (c.sleepT ?? 0) + dt) > 4) this.sleepCamp(c);
       // acampamentos fortes atiram flechas
-      if (c.level >= 2 && (c.cool -= dt) <= 0) {
+      if (c.level >= 2 && c.kind !== 'boss' && (c.cool -= dt) <= 0) {
         const b = c.building;
         const t = this.nearestEnemy({ x: b.x, y: b.y, side: 'enemy', post: b, camp: c }, ARROW_TOWER.range);
         if (t) {
@@ -1086,7 +1117,7 @@ export class WorldScene {
       // guardas se recuperam quando não há luta por perto
       const fighting = this.marches.some(m => m.camp === c && m.phase === 'go' && m.units.some(u => u.alive && dist(u, c.building) < 700));
       if (!fighting) {
-        for (const g of c.guards) if (g.alive) g.hp = Math.min(g.maxHp, g.hp + 12 * dt);
+        for (const g of c.guards) if (g.alive) g.hp = Math.min(g.maxHp, g.hp + (c.kind === 'boss' ? g.maxHp * .02 : 12) * dt);
         c.building.hp = Math.min(c.building.maxHp, c.building.hp + 20 * dt);
       }
     }
@@ -1323,6 +1354,13 @@ export class WorldScene {
         if (h && h.hp < h.maxHp) this.hpBar(ctx, h.x, top + 4, 90, h.hp / h.maxHp);
         if (raid) pill(ctx, '⚔ Sob ataque!', p.x, top - 46 - Math.abs(Math.sin(t * 4)) * 4, { size: 16, bg: 'rgba(150,30,30,.92)', border: '#ff8a7a' });
         if (g) pill(ctx, `🛡 ${g}`, p.x + 90, top - 16, { size: 15, border: '#9fd0ff', bg: 'rgba(29,79,143,.9)' });
+      } else if (c.kind === 'boss') {
+        const u = c.guards.find(g => g.alive);
+        if (c.building && u) {
+          const top = u.y - 205;
+          pill(ctx, `👑 CHEFE · ${c.def.name}`, u.x, top - 26, { size: 17, border: '#ff4a5a', bg: 'rgba(60,10,16,.92)' });
+          this.bossBar(ctx, u.x, top, u.hp, u.maxHp);
+        } else if (!c.building) pill(ctx, `👑 ${c.def.name} volta em ${mmss(c.deadUntil - this.state.now)}`, p.x, p.y - 40, { size: 15, bg: 'rgba(43,29,19,.8)', border: '#ff4a5a' });
       } else if (c.rivalTower && c.building === c.rivalTower) {
         const b = c.rivalTower, seat = this.towerSeat[c.slot], color = RIVAL_COLORS[seat], top = b.y - b.baseY + 10, g = Object.values(this.campGuardCounts(c)).reduce((s, n) => s + n, 0);
         if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, 100, b.hp / b.maxHp);
