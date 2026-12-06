@@ -171,7 +171,11 @@ function recolorImg(img, { from: [h0, h1], to }) {
     p[i] = (rr + m0) * 255; p[i + 1] = (g2 + m0) * 255; p[i + 2] = (bb + m0) * 255;
   }
   g.putImageData(d, 0, 0);
-  return c;
+  // o canvas acima é de CPU (willReadFrequently): desenhado na tela ele subiria para a placa a cada quadro
+  const out = document.createElement('canvas'); out.width = c.width; out.height = c.height;
+  out.getContext('2d').drawImage(c, 0, 0);
+  c.width = c.height = 0;
+  return out;
 }
 function deriveColor(id, rc) {
   const B = A.units.blue;

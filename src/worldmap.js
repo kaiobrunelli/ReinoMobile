@@ -67,6 +67,14 @@ class GhostUnit extends Entity {
     }
   }
 }
+/** cópia com metade do tamanho (chão no zoom afastado) */
+function halfCanvas(src) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(src.width / 2); c.height = Math.ceil(src.height / 2);
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
 /** número estável de um acampamento ('C3', 'D3', 'T12') para o sorteio igual em todos os jogadores */
 const slotCode = s => (s.charCodeAt(0) * 1000) + (parseInt(s.slice(1), 10) || 0);
 
@@ -1377,6 +1385,7 @@ export class WorldScene {
       if (b) { const g = k.c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(b, 0, 0); }   // o pedaço guardou o translate de quando foi pintado
     }
     this.bordersBaked = true;
+    for (const k of this.groundChunks) k.low = halfCanvas(k.c);   // zoom afastado: pronto desde o início
   }
   /** um bloco de fronteiras num canvas próprio (null se não houver fronteira nele) */
   borderChunk(X, Y, C, S) {
@@ -1802,16 +1811,21 @@ export class WorldScene {
     const cache = this._tagC ??= {};
     let e = cache[a.id];
     if (!e || e.key !== key) {
-      e = cache[a.id] ??= { c: document.createElement('canvas') };
-      e.key = key; e.c.width = TW; e.c.height = TH;
-      const g = e.c.getContext('2d'); g.clearRect(0, 0, TW, TH);
+      // rascunho na CPU (willReadFrequently): ler os pixels dele não trava a placa de vídeo
+      const S = this._tagScratch ??= document.createElement('canvas');
+      S.width = TW; S.height = TH;
+      const g = S.getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, TW, TH);
       this.areaTagDraw(g, OX, OY, a, 1);
       const d = g.getImageData(0, 0, TW, TH).data; let x0 = TW, y0 = TH, x1 = 0, y1 = 0;
       for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) if (d[(j * TW + i) * 4 + 3]) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; }
-      e.b = x1 >= x0 ? [x0, y0, x1 - x0 + 1, y1 - y0 + 1] : [0, 0, 1, 1];
+      const b = x1 >= x0 ? [x0, y0, x1 - x0 + 1, y1 - y0 + 1] : [0, 0, 1, 1];
+      // a placa pronta vai para um canvas novo, que nunca é lido (fica na GPU e é só copiado a cada quadro)
+      e = cache[a.id] = { key, b, c: document.createElement('canvas') };
+      e.c.width = b[2]; e.c.height = b[3];
+      e.c.getContext('2d').drawImage(S, b[0], b[1], b[2], b[3], 0, 0, b[2], b[3]);
     }
     const [bx, by, bw, bh] = e.b;
-    ctx.drawImage(e.c, bx, by, bw, bh, x + (bx - OX) * k, y + (by - OY) * k, bw * k, bh * k);
+    ctx.drawImage(e.c, 0, 0, bw, bh, x + (bx - OX) * k, y + (by - OY) * k, bw * k, bh * k);
   }
   areaTagDraw(ctx, x, y, a, k = 1) {
     const fog = this.fog[a.id] > .5, own = fog ? 0 : this.areaOwned(a), ctl = !fog && this.areaControlled(a), who = this.homeOwner(a);

@@ -114,13 +114,17 @@ function gpuName() {
 }
 function perfMeter(now, ms) {
   if (!perf.on) { if (perf.el) perf.el.hidden = true; return; }
-  if (!perf.el) { perf.el = document.createElement('div'); perf.el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;background:rgba(0,0,0,.75);color:#9f9;font:12px monospace;padding:4px 8px;border-radius:6px;pointer-events:none'; document.body.appendChild(perf.el); }
+  if (!perf.el) { perf.el = document.createElement('div'); perf.el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;background:rgba(0,0,0,.75);color:#9f9;font:12px monospace;padding:4px 8px;border-radius:6px;pointer-events:none;white-space:pre'; document.body.appendChild(perf.el); }
   perf.el.hidden = false; perf.n++; perf.ms += ms;
+  const gap = now - (perf.prev ?? now); perf.prev = now;   // intervalo entre quadros (o que o olho sente)
+  if (gap > (perf.worst ?? 0)) { perf.worst = gap; perf.worstWork = perf.work ?? 0; }
+  if (gap > 34) perf.hitch = (perf.hitch ?? 0) + 1;
   if (now - perf.t0 > 1000) {
     const W = game.world, vis = game.mode === 'world' ? W.entities.filter(e => game.renderer.visible(game.cam, e, 280)).length : 0;
     perf.gpu ??= gpuName();
-    perf.el.textContent = `${Math.round(perf.n * 1000 / (now - perf.t0))} fps · desenho ${(perf.ms / perf.n).toFixed(1)} ms · tela ${game.renderer.c.width}×${game.renderer.c.height} · zoom ${game.cam.zoom.toFixed(2)} · na tela ${vis} · GPU: ${perf.gpu} · efeitos GPU: ${gpu.on ? 'ligados' : 'desligados'}`;
-    perf.n = 0; perf.ms = 0; perf.t0 = now;
+    perf.el.textContent = `${Math.round(perf.n * 1000 / (now - perf.t0))} fps · desenho ${(perf.ms / perf.n).toFixed(1)} ms · tela ${game.renderer.c.width}×${game.renderer.c.height} · zoom ${game.cam.zoom.toFixed(2)} · na tela ${vis} · GPU: ${perf.gpu} · efeitos GPU: ${gpu.on ? 'ligados' : 'desligados'}`
+      + `\npior quadro ${Math.round(perf.worst ?? 0)} ms (jogo ${(perf.worstWork ?? 0).toFixed(1)} ms) · travadas ${perf.hitch ?? 0}/s`;
+    perf.n = 0; perf.ms = 0; perf.t0 = now; perf.worst = 0; perf.hitch = 0;
   }
 }
 addEventListener('keydown', e => { if (e.key === 'F9') { perf.on = !perf.on; e.preventDefault(); } });
@@ -129,6 +133,7 @@ addEventListener('keydown', e => { if (e.key === 'F9') { perf.on = !perf.on; e.p
 let last = performance.now(), saveT = 0;
 let cloudT = 0;
 function frame(now) {
+  const w0 = performance.now();
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   const steps = Math.ceil(dt / .025);
   for (let i = 0; i < steps; i++) {
@@ -151,6 +156,7 @@ function frame(now) {
   game.renderer.draw(game.scene, game.cam, dt, game.t);
   perfMeter(now, performance.now() - d0);
   game.hud.update(game.t);
+  perf.work = performance.now() - w0;   // tempo de CPU do quadro (atualizar + desenhar + painel)
   if ((saveT += dt) > 3) { saveT = 0; game.state.save(); }
   if (game.online?.mode === 'online' && (cloudT += dt) > 60) { cloudT = 0; game.online.pushSave(localStorage.getItem('reino.vila.v1')).catch(() => {}); game.online.fetchRivals().then(l => l && game.world.setRivals(l)).catch(() => {}); game.online.publishPower(game.state.power()).catch(() => {}); }   // nuvem a cada minuto
   requestAnimationFrame(frame);
