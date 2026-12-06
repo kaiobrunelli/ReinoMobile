@@ -4564,6 +4564,30 @@ class WorldScene {
     if (this.ready) for (let i = 0; i < 4; i++) this.effect('dust2', c.tower.x + (Math.random() - .5) * 90, c.tower.y - 20, { scale: 1.4 });
   }
   isOwnedTower(c) { return c.kind === 'tower' && !!this.state.towers[c.slot]; }
+  /** situação da torre de controle: sua, de outro jogador, inimiga (livre para capturar) ou em ruínas */
+  towerLook(c) {
+    if (this.isOwnedTower(c)) return { st: 'mine', color: '#4fb4ff', dark: 'rgba(29,79,143,.92)', who: 'Você' };
+    const seat = this.towerSeat[c.slot];
+    if (seat != null && c.rivalTower) return { st: 'rival', color: COLORS[this.seatColor(seat)]?.color ?? '#e2533f', dark: 'rgba(90,24,20,.92)', who: this.seatName(seat) };
+    if (c.building) return { st: 'enemy', color: '#ffd84a', dark: 'rgba(43,29,19,.9)' };
+    return { st: 'ruin', color: '#b9a58a', dark: 'rgba(43,29,19,.75)' };
+  }
+  /** bandeira na cor do dono no alto da torre (tremula) */
+  towerFlag(ctx, x, y, color, t, seed) {
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.strokeStyle = '#3a2716'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 86); ctx.stroke();
+    ctx.fillStyle = '#ffe27a'; ctx.beginPath(); ctx.arc(x, y - 88, 5, 0, 7); ctx.fill();
+    const L = 58, H = 36, top = y - 84;
+    ctx.beginPath(); ctx.moveTo(x + 2, top);
+    for (let i = 1; i <= 8; i++) { const u = i / 8; ctx.lineTo(x + 2 + L * u, top + Math.sin(t * 5 + u * 4 + seed) * 5 * u); }
+    ctx.lineTo(x + 2 + L * .82, top + H / 2 + Math.sin(t * 5 + 3.3 + seed) * 4);
+    for (let i = 8; i >= 0; i--) { const u = i / 8; ctx.lineTo(x + 2 + L * u, top + H + Math.sin(t * 5 + u * 4 + seed) * 5 * u); }
+    ctx.closePath();
+    ctx.fillStyle = color; ctx.strokeStyle = 'rgba(30,18,10,.85)'; ctx.lineWidth = 3; ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.fillRect(x + 4, top + 4, L * .5, 5);
+    ctx.restore();
+  }
   /** canto do OUTRO jogador que está atacando c agora (ou null) */
   lockedBy(c) { const L = this.locks[c.slot]; return L && L.seat !== this.slot && L.until > Date.now() ? L.seat : null; }
   remoteLock(slot, seat, until) { this.locks[slot] = { seat, until }; }
@@ -5532,6 +5556,23 @@ class WorldScene {
       ctx.save(); ctx.globalAlpha = .16; ctx.imageSmoothingEnabled = true; ctx.drawImage(this.ownerLayer(), 0, 0, this.width, this.height); ctx.restore();
     }
     if (cam) this.drawAreaBorders(ctx, cam);
+    // torres de controle: anel no chão na cor de quem domina (dourado tracejado = ainda livre para capturar)
+    if (cam) {
+      const v = cam.view;
+      for (const c of this.camps) {
+        if (c.kind !== 'tower' || this.fog[c.region] > .3) continue;
+        const p = this.campCenter(c), r = (c.def.radius ?? 110) + 80;
+        if (p.x < v.x0 - r || p.x > v.x1 + r || p.y < v.y0 - r || p.y > v.y1 + r) continue;
+        const L = this.towerLook(c), owned = L.st === 'mine' || L.st === 'rival';
+        ctx.save(); ctx.lineWidth = owned ? 7 : 5; ctx.strokeStyle = L.color;
+        ctx.globalAlpha = owned ? .22 : .1; ctx.fillStyle = L.color;
+        ctx.beginPath(); ctx.ellipse(p.x, p.y + 10, r, r * .45, 0, 0, 7); ctx.fill();
+        ctx.globalAlpha = owned ? .9 : .7;
+        if (!owned) { ctx.setLineDash([18, 12]); ctx.lineDashOffset = -t * 25; }
+        ctx.beginPath(); ctx.ellipse(p.x, p.y + 10, r, r * .45, 0, 0, 7); ctx.stroke();
+        ctx.restore();
+      }
+    }
     // RTS: anel verde nas tropas selecionadas e o marcador da última ordem
     if (this.sel.size) {
       ctx.save(); ctx.strokeStyle = '#7dff8a'; ctx.lineWidth = 3; ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 3;
@@ -5598,10 +5639,10 @@ class WorldScene {
       const p = this.campCenter(c);
       if (this.isOwnedTower(c)) {
         const h = c.tower, raid = this.raidOn(c) || this.pvp[c.slot], g = this.state.garrisonOf(c.slot), top = (h ? h.y - h.baseY : p.y - 226) + 4;
-        pill(ctx, '🏳 Sua torre', p.x, top - 16, { size: 15, border: '#4fb4ff', bg: 'rgba(29,79,143,.9)' });
-        if (h && h.hp < h.maxHp) this.hpBar(ctx, h.x, top + 4, 90, h.hp / h.maxHp);
-        if (raid) pill(ctx, '⚔ Sob ataque!', p.x, top - 46 - Math.abs(Math.sin(t * 4)) * 4, { size: 16, bg: 'rgba(150,30,30,.92)', border: '#ff8a7a' });
-        if (g) pill(ctx, `🛡 ${g}`, p.x + 90, top - 16, { size: 15, border: '#9fd0ff', bg: 'rgba(29,79,143,.9)' });
+        this.towerFlag(ctx, p.x + 14, top + 58, '#4fb4ff', t, c.x * .013);
+        pill(ctx, `🚩 DOMINADA · Você${g ? ` · 🛡 ${g}` : ''}`, p.x, top - 58, { size: 17, border: '#4fb4ff', bg: 'rgba(29,79,143,.92)' });
+        if (h && h.hp < h.maxHp) this.hpBar(ctx, h.x, top - 40, 90, h.hp / h.maxHp);
+        if (raid) pill(ctx, '⚔ Sob ataque!', p.x, top - 90 - Math.abs(Math.sin(t * 4)) * 4, { size: 16, bg: 'rgba(150,30,30,.92)', border: '#ff8a7a' });
       } else if (c.kind === 'boss') {
         const u = c.guards.find(g => g.alive);
         if (c.building && u && this.bossFight === c) {
@@ -5614,20 +5655,21 @@ class WorldScene {
         } else if (!c.building) pill(ctx, `👑 ${c.def.name} volta em ${mmss(c.deadUntil - this.state.now)}`, p.x, p.y - 40, { size: 15, bg: 'rgba(43,29,19,.8)', border: '#ff4a5a' });
       } else if (c.rivalTower && c.building === c.rivalTower) {
         const b = c.rivalTower, seat = this.towerSeat[c.slot], color = this.seatColor(seat), top = b.y - b.baseY + 10, g = Object.values(this.campGuardCounts(c)).reduce((s, n) => s + n, 0);
-        if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, 100, b.hp / b.maxHp);
-        pill(ctx, `🏰 ${this.seatName(seat)}${g ? ` · 🛡 ${g}` : ''}`, b.x, top - 24, { size: 15, border: COLORS[color]?.color, bg: 'rgba(90,24,20,.9)' });
+        this.towerFlag(ctx, b.x + 14, top + 52, COLORS[color]?.color ?? '#e2533f', t, c.x * .013);
+        if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 44, 100, b.hp / b.maxHp);
+        pill(ctx, `🚩 DOMINADA · ${this.seatName(seat)}${g ? ` · 🛡 ${g}` : ''}`, b.x, top - 64, { size: 17, border: COLORS[color]?.color, bg: 'rgba(90,24,20,.92)' });
         const ls = this.lockedBy(c);
-        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[this.seatColor(ls)]?.color, bg: 'rgba(90,24,20,.9)' });
+        if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 94, { size: 14, border: COLORS[this.seatColor(ls)]?.color, bg: 'rgba(90,24,20,.9)' });
       } else if (c.building) {
         const b = c.building, top = b.y - b.baseY + 10;
         if (b.hp < b.maxHp) this.hpBar(ctx, b.x, top - 4, Math.min(160, b.radius * 1.2), b.hp / b.maxHp);
-        pill(ctx, c.kind === 'tower' ? `🏰 Torre Nv ${c.level}` : c.def.monster ? `💀 Nv ${c.level}` : `⚔ Nv ${c.level}`, b.x, top - 24, { size: 16, border: c.kind === 'tower' ? '#ffd84a' : campTint(c) });
+        pill(ctx, c.kind === 'tower' ? `🏰 TORRE DE CONTROLE · Nv ${c.level}` : c.def.monster ? `💀 Nv ${c.level}` : `⚔ Nv ${c.level}`, b.x, top - 24, { size: 16, border: c.kind === 'tower' ? '#ffd84a' : campTint(c) });
         const ls = this.lockedBy(c);
         if (ls != null) pill(ctx, `🔒 ${this.seatName(ls)} atacando`, b.x, top - 54, { size: 14, border: COLORS[this.seatColor(ls)]?.color, bg: 'rgba(90,24,20,.9)' });
       } else if (c.kind === 'tower') {
         const s = Math.max(0, Math.ceil(c.deadUntil - this.state.now));
         ctx.fillStyle = 'rgba(43,29,19,.35)'; ctx.beginPath(); ctx.ellipse(p.x, p.y - 10, 70, 22, 0, 0, 7); ctx.fill();
-        pill(ctx, `Torre em ruínas · inimigos voltam em ${s}s`, p.x, p.y - 40, { size: 14, bg: 'rgba(43,29,19,.7)' });
+        pill(ctx, `🏰 Torre de controle em ruínas · inimigos voltam em ${s}s`, p.x, p.y - 40, { size: 14, bg: 'rgba(43,29,19,.7)', border: '#b9a58a' });
       }
     }
     for (const g of this.ghosts.values()) {
