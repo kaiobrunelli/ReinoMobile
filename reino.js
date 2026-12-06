@@ -8369,7 +8369,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
     game.marchSfx = new AmbientLoop(MARCH_SRC, 0.05); // tropas andando no mundo
     game.hoverSfx = new OneShot(HOVER_SRC, 0.12);  // abrir o popup de uma habilidade
     game.doneSfx = new OneShot(DONE_SRC, 0.195);  // construção ou melhoria concluída (15% + 30%)
-    game.forgeSfx = new AmbientLoop(FORGE_SRC, 0.5); // Ferraria forjando, só com a janela dela aberta (50%)
+    game.forgeSfx = new AmbientLoop(FORGE_SRC, 0.25); // Ferraria forjando, só com a janela dela aberta (era 50% → metade)
     game.coinSfx = new OneShot(COINS_SRC, 0.5);      // comprou algo no Mercado (50%)
     game.state = new GameState((t, p) => game.onState(t, p));
     if (seat) game.state.changeSlot(seat.seat);
