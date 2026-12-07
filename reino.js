@@ -8104,6 +8104,8 @@ const { ONLINE } = __m['config'];
 
 const LS = 'reino.conta.v1';
 const RESERVED = ['admin', 'administrador', 'moderador', 'mod', 'reino', 'sistema', 'suporte', 'null', 'undefined', 'teste'];
+/** aberto pelo arquivo (dois cliques no index.html): modo local — joga offline e nunca fala com o servidor */
+const LOCAL = location.protocol === 'file:' || new URLSearchParams(location.search).has('local');   // ?local força o modo local (teste)
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js';
 
 const loadScript = src => new Promise((res, rej) => {
@@ -8120,11 +8122,14 @@ class Online {
     this.client = null;      // cliente do Supabase (só ligado)
   }
   /** a configuração está completa e ligada? */
-  get enabled() { return !!(ONLINE.enabled && ONLINE.supabaseUrl && ONLINE.supabaseAnonKey); }
+  get enabled() { return !LOCAL && !!(ONLINE.enabled && ONLINE.supabaseUrl && ONLINE.supabaseAnonKey); }
+  get local() { return LOCAL; }
   /** o login do Google exige o jogo publicado num endereço http(s): aberto pelo arquivo não volta do Google */
   get canRedirect() { return location.protocol === 'https:' || location.protocol === 'http:'; }
 
   async init() {
+    // modo local: sem tela de entrar, sem carregar o Supabase (sem cliente, nenhuma chamada consegue sair)
+    if (LOCAL) { this.mode = 'offline'; this.user = null; this.profile = null; return this; }
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(LS) || 'null'); } catch { saved = null; }
     if (this.enabled) {
@@ -8200,6 +8205,7 @@ class Online {
     this.profile = data ?? null;
   }
   async signOut() {
+    if (LOCAL) return;   // modo local: sempre offline
     if (this.mode === 'online') { try { await this.client.auth.signOut(); } catch {} }
     this.mode = 'none'; this.user = null; this.profile = null;
     try { localStorage.removeItem(LS); } catch {}
@@ -8338,11 +8344,12 @@ class Online {
   }
   /** texto curto da situação (tela de Opções) */
   statusText() {
+    if (LOCAL) return '📁 Modo local (aberto pelo arquivo): nada é enviado ao servidor';
     return { online: '☁ Online: seu reino é salvo na nuvem', demo: '🧪 Demonstração: servidor ainda desligado (nada sai deste computador)',
       offline: '💾 Offline: o reino fica salvo só neste navegador', none: 'Sem conta' }[this.mode];
   }
 }
-return { Online };
+return { LOCAL, Online };
 })();
 
 /* ===== auth.js ===== */
@@ -8452,7 +8459,7 @@ class AuthUI {
           <small class="acct__mode acct__mode--${o.mode}">${o.statusText()}</small></div>
       </div>
       <div class="acct__btns">
-        ${o.mode === 'offline' ? '<button class="sbtn acct__btn" data-acct="login">Entrar com Google</button>'
+        ${o.local ? '' : o.mode === 'offline' ? '<button class="sbtn acct__btn" data-acct="login">Entrar com Google</button>'
           : `<button class="sbtn acct__btn" data-acct="rename">Trocar nome</button><button class="sbtn acct__btn acct__btn--out" data-acct="out">Sair da conta</button>`}
       </div>`;
     box.onclick = async e => {
@@ -8460,7 +8467,8 @@ class AuthUI {
       if (a === 'rename') { $('#settings')?.classList.remove('show'); await this.name(true); return; }
       if (a === 'out' || a === 'login') { await o.signOut(); location.reload(); }   // volta para a tela de entrar
     };
-    $('#saveWhere').textContent = o.mode === 'online' ? 'O progresso é salvo neste navegador e na nuvem (a cada minuto).' : 'O progresso é salvo neste navegador automaticamente.';
+    $('#saveWhere').textContent = o.local ? 'Modo local: o progresso fica só neste navegador, separado do jogo publicado. Para jogar online, abra o endereço publicado.'
+      : o.mode === 'online' ? 'O progresso é salvo neste navegador e na nuvem (a cada minuto).' : 'O progresso é salvo neste navegador automaticamente.';
   }
 }
 return { AuthUI };

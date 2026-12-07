@@ -103,7 +103,7 @@ export class AuthUI {
           <small class="acct__mode acct__mode--${o.mode}">${o.statusText()}</small></div>
       </div>
       <div class="acct__btns">
-        ${o.mode === 'offline' ? '<button class="sbtn acct__btn" data-acct="login">Entrar com Google</button>'
+        ${o.local ? '' : o.mode === 'offline' ? '<button class="sbtn acct__btn" data-acct="login">Entrar com Google</button>'
           : `<button class="sbtn acct__btn" data-acct="rename">Trocar nome</button><button class="sbtn acct__btn acct__btn--out" data-acct="out">Sair da conta</button>`}
       </div>`;
     box.onclick = async e => {
@@ -111,6 +111,7 @@ export class AuthUI {
       if (a === 'rename') { $('#settings')?.classList.remove('show'); await this.name(true); return; }
       if (a === 'out' || a === 'login') { await o.signOut(); location.reload(); }   // volta para a tela de entrar
     };
-    $('#saveWhere').textContent = o.mode === 'online' ? 'O progresso é salvo neste navegador e na nuvem (a cada minuto).' : 'O progresso é salvo neste navegador automaticamente.';
+    $('#saveWhere').textContent = o.local ? 'Modo local: o progresso fica só neste navegador, separado do jogo publicado. Para jogar online, abra o endereço publicado.'
+      : o.mode === 'online' ? 'O progresso é salvo neste navegador e na nuvem (a cada minuto).' : 'O progresso é salvo neste navegador automaticamente.';
   }
 }
