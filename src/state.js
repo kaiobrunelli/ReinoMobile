@@ -3,7 +3,11 @@
 import { MISSIONS, DAILY, EXPEDITIONS, EXP_RARITY, EXP_MATS } from './config.js';
 import { BUILDINGS, UNITS, MILITARY, START, AREA, WORLD_VERSION, RECIPES, recipeCost, IRON_PRICE, BUILD_TIME, buildTimeOf, newBuildTime, TRAIN_TIME, RESEARCH_TIME, BUILDERS, UNIT_UPGRADE_COST, SKILLS, skillBonus, MYTHIC, MYTHIC_DROP, socketsOf, buildPerks, trainTimeOf, queueMaxOf, CRAFT_QUEUE, RAID, HERO, HERO_TALENTS, talentPerks, mergePerks, unitStats, afterDefense, HERO_STATS, GEAR, ASCEND, HERO_SKILLS, SANCTUARY, DUNGEON, HEROES, RARITY, RARITY_ORDER, HERO_TRAITS, TAVERN, STABLE_XP, MYTH_DISCOUNT, VILLAGE_MAP, VILLAGE_SHIFT, maxLvOf, buildersAt } from './config.js';
 
+import { LOCAL } from './online.js';
+
 const SAVE_KEY = 'reino.vila.v1';
+/** modo local (aberto pelo arquivo) é de teste: começa com isto de cada recurso e de gemas */
+const LOCAL_START = 10000, LOCAL_BOOST_KEY = 'reino.local.10k';
 /** "herói nenhum": só para as telas não quebrarem antes do primeiro recrutamento */
 const NO_HERO = Object.freeze({ id: 0, def: 'aldren', lv: 1, xp: 0, talents: {}, woundUntil: 0, stars: 0, gear: {}, iv: { hp: 16, atk: 16, def: 16, lead: 16, spd: 16, agi: 16 }, traits: [], where: 'none' });
 const OFFLINE_CAP = 4 * 3600;   // no máximo 4h de produção offline
@@ -13,7 +17,17 @@ export class GameState {
     this.emit = () => {};
     this.reset();
     this.load();
+    this.localBoost();
     this.emit = (t, p) => { this.missionEvent(t, p); events(t, p); };
+  }
+
+  /** modo local: garante 10 mil de cada recurso e de gemas (jogo novo, ou uma vez no save local que já existia) */
+  localBoost(force = false) {
+    if (!LOCAL) return;
+    try { if (!force && localStorage.getItem(LOCAL_BOOST_KEY)) return; localStorage.setItem(LOCAL_BOOST_KEY, '1'); } catch {}
+    for (const k of Object.keys(START.res)) this.res[k] = Math.max(this.res[k] ?? 0, LOCAL_START);
+    this.gems = Math.max(this.gems ?? 0, LOCAL_START);
+    this.save();   // já fica gravado (a marca acima não deixa repetir)
   }
 
   reset() {
@@ -821,7 +835,7 @@ export class GameState {
     if (off > 1) this.tick(off);
     return true;
   }
-  wipe() { try { localStorage.removeItem(SAVE_KEY); } catch {} this.reset(); }
+  wipe() { try { localStorage.removeItem(SAVE_KEY); } catch {} this.reset(); this.localBoost(true); }
 }
 
 /* ---------------- Masmorra: simulação andar por andar ----------------
