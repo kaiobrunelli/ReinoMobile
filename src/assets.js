@@ -149,7 +149,16 @@ export async function loadAll(onProgress) {
   let done = 0;
   jobs.forEach(j => j.then(() => onProgress?.(++done / jobs.length)));
   await Promise.all(jobs);
-  for (const [id, c] of Object.entries(COLORS)) if (c.recolor) deriveColor(id, c.recolor);
+  for (const [id, c] of Object.entries(COLORS)) if (c.recolor) await deriveColor(id, c.recolor);
+}
+
+/** aberto pelo arquivo: o navegador não deixa ler os pixels das imagens (canvas "contaminado") */
+const FILE = location.protocol === 'file:';
+/** cor derivada pronta em arquivo (tools/gerar-cores.js): mesmo caminho do pacote dentro de assets/cores/<cor>/ */
+function presetColor(img, id) {
+  const base = decodeURI(new URL(packUrl(''), location.href).href), src = decodeURI(img.src);
+  if (!src.startsWith(base)) return Promise.resolve(img);
+  return loadImage(encodeURI(`assets/cores/${id}/${src.slice(base.length)}`)).catch(() => img);   // sem o arquivo: fica a arte azul
 }
 
 /** cor nova a partir da arte azul: só os pixels azuis (matiz entre from[0] e from[1], com saturação) mudam de matiz;
@@ -177,13 +186,18 @@ function recolorImg(img, { from: [h0, h1], to }) {
   c.width = c.height = 0;
   return out;
 }
-function deriveColor(id, rc) {
+async function deriveColor(id, rc) {
+  // no navegador (http) pinta na hora; pelo arquivo usa a cópia pronta (ler pixels lá é proibido)
+  const paint = FILE ? img => presetColor(img, id) : async img => recolorImg(img, rc);
+  const jobs = [], put = (p, fn) => jobs.push(p.then(fn));
   const B = A.units.blue;
   for (const [type, anims] of Object.entries(B)) {
     if (A.units[id][type] || UNIT_SHEETS[type]?.only) continue;   // monstros já são de todas as cores; arte só azul cai no azul
-    A.units[id][type] = Object.fromEntries(Object.entries(anims).map(([k, s]) => [k, { ...s, img: recolorImg(s.img, rc) }]));
+    const out = A.units[id][type] = {};
+    for (const [k, s] of Object.entries(anims)) put(paint(s.img), img => { out[k] = { ...s, img }; });
   }
-  for (const [f, img] of Object.entries(A.buildings.blue)) A.buildings[id][f] = recolorImg(img, rc);
-  if (A.fx.arrow_blue) A.fx['arrow_' + id] = recolorImg(A.fx.arrow_blue, rc);
-  if (A.fx.heal_blue) A.fx['heal_' + id] = { ...A.fx.heal_blue, img: recolorImg(A.fx.heal_blue.img, rc) };
+  for (const [f, img] of Object.entries(A.buildings.blue)) put(paint(img), c => { A.buildings[id][f] = c; });
+  if (A.fx.arrow_blue) put(paint(A.fx.arrow_blue), c => { A.fx['arrow_' + id] = c; });
+  if (A.fx.heal_blue) put(paint(A.fx.heal_blue.img), img => { A.fx['heal_' + id] = { ...A.fx.heal_blue, img }; });
+  await Promise.all(jobs);
 }

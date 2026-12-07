@@ -1816,9 +1816,13 @@ export class WorldScene {
       S.width = TW; S.height = TH;
       const g = S.getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, TW, TH);
       this.areaTagDraw(g, OX, OY, a, 1);
-      const d = g.getImageData(0, 0, TW, TH).data; let x0 = TW, y0 = TH, x1 = 0, y1 = 0;
-      for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) if (d[(j * TW + i) * 4 + 3]) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; }
-      const b = x1 >= x0 ? [x0, y0, x1 - x0 + 1, y1 - y0 + 1] : [0, 0, 1, 1];
+      // recorta o vazio em volta; aberto pelo arquivo a leitura é proibida (brasão é imagem) → usa a área inteira
+      let b = [0, 0, TW, TH];
+      if (!this._tagNoRead) try {
+        const d = g.getImageData(0, 0, TW, TH).data; let x0 = TW, y0 = TH, x1 = 0, y1 = 0;
+        for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) if (d[(j * TW + i) * 4 + 3]) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; }
+        b = x1 >= x0 ? [x0, y0, x1 - x0 + 1, y1 - y0 + 1] : [0, 0, 1, 1];
+      } catch { this._tagNoRead = true; }
       // a placa pronta vai para um canvas novo, que nunca é lido (fica na GPU e é só copiado a cada quadro)
       e = cache[a.id] = { key, b, c: document.createElement('canvas') };
       e.c.width = b[2]; e.c.height = b[3];
